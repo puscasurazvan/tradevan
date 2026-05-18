@@ -144,31 +144,46 @@ export function EquityChart({ points, height = 96, baseline }) {
           strokeLinejoin="round" strokeLinecap="round"
         />
 
-        {/* min / max markers */}
-        {[maxI, minI].map((i, k) => (
-          <circle
-            key={k} cx={xAt(i)} cy={yAt(vals[i])} r="2.4"
-            fill="var(--color-surface)" stroke={k ? 'var(--color-down)' : 'var(--color-up)'}
-            strokeWidth="1.6" vectorEffect="non-scaling-stroke"
-          />
-        ))}
-
-        {/* hover crosshair + dot */}
+        {/* hover crosshair (the dot is an HTML element — see below) */}
         {hover != null && (
-          <>
-            <line
-              x1={xAt(hover)} y1="0" x2={xAt(hover)} y2={H}
-              stroke="var(--color-ink-faint)" strokeWidth="1"
-              vectorEffect="non-scaling-stroke"
-            />
-            <circle
-              cx={xAt(hover)} cy={yAt(vals[hover])} r="3"
-              fill={color} stroke="var(--color-surface)" strokeWidth="1.6"
-              vectorEffect="non-scaling-stroke"
-            />
-          </>
+          <line
+            x1={xAt(hover)} y1="0" x2={xAt(hover)} y2={H}
+            stroke="var(--color-ink-faint)" strokeWidth="1"
+            vectorEffect="non-scaling-stroke"
+          />
         )}
       </svg>
+
+      {/* dots are HTML, not SVG — the SVG's non-uniform scaling would
+          squash any in-chart <circle> into an ellipse */}
+      {[
+        { i: maxI, c: 'var(--color-up)' },
+        { i: minI, c: 'var(--color-down)' },
+      ].map(({ i, c }, k) => (
+        <span
+          key={k}
+          className="pointer-events-none absolute h-2 w-2 -translate-x-1/2
+            -translate-y-1/2 rounded-full"
+          style={{
+            left: `${(xAt(i) / W) * 100}%`,
+            top: `${(yAt(vals[i]) / H) * 100}%`,
+            background: 'var(--color-surface)',
+            border: `1.6px solid ${c}`,
+          }}
+        />
+      ))}
+      {hover != null && (
+        <span
+          className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2
+            -translate-y-1/2 rounded-full"
+          style={{
+            left: `${(xAt(hover) / W) * 100}%`,
+            top: `${(yAt(vals[hover]) / H) * 100}%`,
+            background: color,
+            border: '1.6px solid var(--color-surface)',
+          }}
+        />
+      )}
 
       {/* baseline label */}
       {baseY != null && (
