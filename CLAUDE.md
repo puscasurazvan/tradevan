@@ -13,9 +13,10 @@ cd webapp && npm run dev              # live-reload dev (proxies /api to :5000)
 ./venv/bin/python scripts/04_copy_trades.py run   # CLI tools (scripts/0X_*.py)
 ```
 
-Pushing to `main` triggers GitHub Actions → builds `TradeVan.exe` and
-publishes the rolling `latest` release. No server auto-reload — restart
-`webui/app.py` after Python changes.
+Pushing to `main` triggers GitHub Actions → builds the **onedir** bundle,
+wraps it with Inno Setup, and publishes `TradeVan-Setup.exe` to the rolling
+`latest` release. No server auto-reload — restart `webui/app.py` after
+Python changes.
 
 ## Architecture
 
@@ -27,9 +28,11 @@ publishes the rolling `latest` release. No server auto-reload — restart
   - `opportunities.py` — smart-money consensus scanner
   - `autopilot.py` — auto-executes Strong picks (paper, daily-capped)
   - `data_api.py` — Polymarket leaderboard + Data API
+  - `updater.py` — in-app updater (checks GitHub, runs the installer)
 - `webui/app.py` — Flask: `/api/*` JSON + serves the built React app
 - `webapp/` — React (Vite) SPA + PWA — plain JS/JSX, Tailwind v4
-- `desktop_app.py` + `desktop.spec` — PyInstaller desktop bundle
+- `desktop_app.py` + `desktop.spec` — PyInstaller **onedir** bundle
+- `installer.iss` — Inno Setup script → `TradeVan-Setup.exe`
 
 ## Gotchas
 
@@ -46,9 +49,25 @@ publishes the rolling `latest` release. No server auto-reload — restart
   honest framing in code and UI; no fake "expected gain" numbers.
 - `/home/razvan` is itself a git repo (personal files). This project has its
   own repo (`github.com/puscasurazvan/tradevan`, private). Keep them separate.
+- **Build onedir, never onefile.** Onefile extracts the Python runtime to
+  `%TEMP%\_MEI…` on every launch; an interrupted extraction → intermittent
+  `Failed to load Python DLL python312.dll`. Onedir ships the runtime as
+  real files — no extraction, no crash.
+- **The ISCC step must use `shell: cmd`**, not bash — Git Bash mangles the
+  `/DAppVersion=…` argument into a path, so ISCC fails with "You may not
+  specify more than one script filename."
+- The updater self-installs by downloading `TradeVan-Setup.exe` and running
+  it silently (`/SILENT /CLOSEAPPLICATIONS`); Inno closes the app, swaps the
+  files, and relaunches via its `[Run]` section. No batch-file file-swap.
+- Install is **per-user** (`%LOCALAPPDATA%\Programs\TradeVan`,
+  `PrivilegesRequired=lowest`) — no admin/UAC prompt on install or update.
 
 ## Conventions
 
 - Frontend: plain JSX (no TypeScript), Tailwind v4 tokens (`bg-bg`,
   `text-ink`, `text-gold`…); components in `src/components`, pages in `src/pages`.
 - Python: stdlib + `requirements.txt` deps; module-level docstrings.
+- Charts: the equity curve uses **TradingView Lightweight Charts v5**
+  (`BaselineSeries`); Donut + ScenarioBar are hand-built SVG. Never put an
+  SVG `<circle>` in a `preserveAspectRatio="none"` viewBox — the non-uniform
+  scale squashes it into an ellipse (`vectorEffect` only fixes strokes).
