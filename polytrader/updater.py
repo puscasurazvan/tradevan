@@ -113,7 +113,7 @@ def check() -> dict:
 
 
 def install() -> dict:
-    """Download the latest installer and run it silently. Frozen build only.
+    """Download the latest installer and run it invisibly. Frozen build only.
 
     The Inno Setup installer closes this running app, upgrades the files in
     place, and relaunches TradeVan via its [Run] section — so there is no
@@ -139,10 +139,12 @@ def install() -> dict:
     with open(setup, "wb") as f:
         f.write(binary.content)
 
-    # run the installer silently: it closes this app (CloseApplications),
-    # replaces the files, and relaunches TradeVan from its [Run] section.
+    # run the installer with NO visible UI — /VERYSILENT hides even the
+    # progress window, so an update just looks like the app restarting.
+    # It closes this app (CloseApplications), swaps the files, and
+    # relaunches TradeVan from its [Run] postinstall entry.
     subprocess.Popen(
-        [setup, "/SILENT", "/CLOSEAPPLICATIONS", "/NOCANCEL"],
+        [setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/CLOSEAPPLICATIONS", "/NORESTART"],
         creationflags=0x08000000,
     )
 
