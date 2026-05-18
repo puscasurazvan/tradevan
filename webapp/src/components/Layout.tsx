@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { NavLink, Link, Outlet } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { NavLink, Link, Outlet, useLocation } from 'react-router-dom'
 import { useAppState } from '../state-context'
 import { useUpdateCheck } from '../update-context'
 import { Icon } from './icons'
@@ -50,8 +50,17 @@ export default function Layout() {
   const hasUpdate = Boolean(update?.update_available)
   const [modalDismissed, setModalDismissed] = useState(false)
 
+  // move focus to the page region on route change so screen-reader and
+  // keyboard users are taken to the new content, not left in the nav
+  const mainRef = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+  useEffect(() => {
+    mainRef.current?.focus()
+  }, [pathname])
+
   return (
     <div className="min-h-screen">
+      <a href="#main" className="skip-link">Skip to main content</a>
       <header className="sticky top-0 z-40 border-b border-border bg-bg/85 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-[1800px] items-center gap-5 px-6 lg:px-8">
           <Link to="/" className="flex items-center gap-2.5">
@@ -72,6 +81,7 @@ export default function Layout() {
                 key={n.to}
                 to={n.to}
                 end={n.end}
+                aria-label={n.label}
                 className={({ isActive }) =>
                   `flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition ${
                     isActive
@@ -99,6 +109,7 @@ export default function Layout() {
 
           <NavLink
             to="/settings"
+            aria-label={hasUpdate ? 'Settings — update available' : 'Settings'}
             title={hasUpdate ? 'Settings — update available' : 'Settings'}
             className={({ isActive }) =>
               `relative flex h-8 w-8 items-center justify-center rounded-lg border transition ${
@@ -126,7 +137,12 @@ export default function Layout() {
         onClose={() => setModalDismissed(true)}
       />
 
-      <main className="mx-auto max-w-[1800px] px-6 py-7 lg:px-8">
+      <main
+        id="main"
+        ref={mainRef}
+        tabIndex={-1}
+        className="mx-auto max-w-[1800px] px-6 py-7 outline-none lg:px-8"
+      >
         <ErrorBoundary>
           <Outlet />
         </ErrorBoundary>

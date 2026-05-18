@@ -12,8 +12,8 @@
   --color-border:      #2a3650;
   --color-border-soft: #1f2a42;
   --color-ink:         #f1f5f9;
-  --color-ink-dim:     #93a0bb;
-  --color-ink-faint:   #5d6884;
+  --color-ink-dim:     #a3aeca;
+  --color-ink-faint:   #8591ad;
   --color-gold:        #f2a93b;
   --color-violet:      #9b7bf0;
   --color-up:          #35d39a;
@@ -38,6 +38,13 @@
   }
   h1, h2, h3 { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.02em; }
   ::selection { background: rgba(242,169,59,0.32); }
+
+  /* visible keyboard focus on every interactive element */
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-gold);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
 }
 
 @layer components {
@@ -49,6 +56,21 @@
   .tnum { font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
   .rise { animation: rise .5s cubic-bezier(.22,.61,.36,1) both; }
   .fade { animation: fade .35s ease both; }
+
+  /* keyboard "skip to main content" — hidden until focused */
+  .skip-link {
+    position: absolute;
+    left: 8px;
+    top: -120px;
+    z-index: 100;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+    border: 1px solid var(--color-border);
+    transition: top .15s ease;
+  }
+  .skip-link:focus { top: 8px; }
 }
 
 @keyframes rise {
@@ -60,7 +82,14 @@
 @keyframes pulse-dot { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
 
 @media (prefers-reduced-motion: reduce) {
-  *, .rise, .fade { animation: none !important; transition: none !important; }
+  /* reduce motion without removing state feedback entirely: kill the
+     entrance/looping animations, collapse transitions to near-instant */
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
