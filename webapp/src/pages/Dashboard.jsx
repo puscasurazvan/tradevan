@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, usePoll } from '../api.js'
 import { usd, signedUsd, pct, prob, timeAgo } from '../lib/format.js'
@@ -5,10 +6,12 @@ import {
   Card, Stat, Button, OutcomeBadge, Loading, Empty, SectionHead, InfoNote,
 } from '../components/ui.jsx'
 import { Icon } from '../components/icons.jsx'
-import { Donut, EquityChart, ScenarioBar } from '../components/charts.jsx'
+import { Donut, EquityChart, CashReturnChart, ScenarioBar } from '../components/charts.jsx'
+import CopiedTraders from '../components/CopiedTraders.jsx'
 
 export default function Dashboard() {
   const { data, loading, refresh } = usePoll(api.state, 8000)
+  const [chartMode, setChartMode] = useState('equity')
 
   if (loading && !data) return <Loading label="Loading your portfolio…" />
   if (!data) {
@@ -96,7 +99,35 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="mt-5">
-            <EquityChart points={p.equity_history} baseline={p.starting_balance} height={210} />
+            <div className="mb-2 flex justify-end">
+              <div className="inline-flex rounded-lg border border-border p-0.5">
+                {[
+                  ['equity', 'Equity'],
+                  ['cash', 'Cash returns'],
+                ].map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    onClick={() => setChartMode(mode)}
+                    className={`rounded-md px-2.5 py-1 text-xs transition ${
+                      chartMode === mode
+                        ? 'bg-surface-2 text-ink'
+                        : 'text-ink-faint hover:text-ink'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {chartMode === 'equity' ? (
+              <EquityChart
+                points={p.equity_history}
+                baseline={p.starting_balance}
+                height={210}
+              />
+            ) : (
+              <CashReturnChart positions={p.positions} cash={p.cash} height={210} />
+            )}
           </div>
           <div className="mt-3 flex gap-5 text-xs text-ink-faint">
             <span>Cash <span className="tnum text-ink-dim">{usd(p.cash)}</span></span>
@@ -197,9 +228,9 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      {/* ── recent activity ──────────────────────────────────────── */}
+      {/* ── activity + copied traders ────────────────────────────── */}
       <div className="grid gap-5 lg:grid-cols-3">
-        <Card className="p-5 lg:col-span-3">
+        <Card className="p-5 lg:col-span-2">
           <SectionHead title="Recent Activity" />
           {p.trades.length ? (
             <ul className="divide-y divide-border/70">
@@ -231,6 +262,8 @@ export default function Dashboard() {
             <p className="py-8 text-center text-sm text-ink-dim">No trades yet.</p>
           )}
         </Card>
+
+        <CopiedTraders />
       </div>
 
       {!hasPos && (

@@ -195,8 +195,16 @@ def overview(client):
     rows = []
     positions_value = 0.0
     max_payout = 0.0  # portfolio value if EVERY position resolves in your favour
+    dirty = False     # set if we cache a freshly-fetched resolution date
     for token_id, pos in portfolio["positions"].items():
         cur = mark_price(client, token_id, pos.get("condition_id"), pos["avg_price"])
+        # cache the market's resolution date once — powers the cash-return view
+        if "end_date" not in pos and pos.get("condition_id"):
+            try:
+                pos["end_date"] = client.get_market(pos["condition_id"]).get("end_date_iso")
+                dirty = True
+            except Exception:
+                pass
         shares = pos["shares"]
         value = shares * cur
         cost = shares * pos["avg_price"]
@@ -205,6 +213,7 @@ def overview(client):
         rows.append({
             "token_id": token_id,
             "condition_id": pos.get("condition_id"),
+            "end_date": pos.get("end_date"),
             "title": pos.get("title") or "(market)",
             "outcome": pos.get("outcome") or "?",
             "shares": shares,
@@ -220,6 +229,8 @@ def overview(client):
             "pnl_if_lose": -cost,
         })
     rows.sort(key=lambda r: r["value"], reverse=True)
+    if dirty:
+        save(portfolio)
     cash = portfolio["cash"]
     total = cash + positions_value
     start = portfolio["starting_balance"]
