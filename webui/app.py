@@ -211,6 +211,13 @@ def api_autopilot_toggle():
     return jsonify({"ok": True, "enabled": state["enabled"]})
 
 
+@app.post("/api/autopilot/settings")
+def api_autopilot_settings():
+    d = request.get_json(silent=True) or {}
+    autopilot.update_settings(d)
+    return jsonify({"ok": True, **autopilot.status()})
+
+
 @app.get("/api/update/check")
 def api_update_check():
     return jsonify(updater.check())
