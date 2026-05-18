@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from flask import Flask, jsonify, request, send_from_directory
 
 from polytrader import (
-    autopilot, config, copytrade, dealscore, opportunities, orders, paper,
+    autopilot, config, copytrade, dealscore, opportunities, paper, pricing,
     updater,
 )
 from polytrader.client import public_client
@@ -61,6 +61,21 @@ def _err(message, code=400):
     return jsonify({"ok": False, "message": str(message)}), code
 
 
+class _BadRequest(Exception):
+    """Invalid client input — turned into an HTTP 400, not a 500."""
+
+
+def _num(value, field, *, minimum=None):
+    """Parse a JSON value as a number, raising _BadRequest on bad input."""
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        raise _BadRequest(f"'{field}' must be a number")
+    if minimum is not None and n < minimum:
+        raise _BadRequest(f"'{field}' must be at least {minimum}")
+    return n
+
+
 # === API =====================================================================
 
 @app.get("/api/state")
@@ -99,7 +114,7 @@ def api_proposals():
         for p in buys:
             current, spread = None, None
             try:
-                book = c.get_order_book(p["asset"])
+                book = pricing.order_book(c, p["asset"])
                 bid, ask = best_bid_ask(book)
                 current = ask if ask is not None else bid
                 if ask is not None and bid is not None:
@@ -122,17 +137,24 @@ def api_proposals():
 @app.post("/api/decide")
 def api_decide():
     """Approve or skip a copy-trade proposal."""
-    d = request.get_json(force=True, silent=True) or {}
-    action, wallet, key = d.get("action"), d.get("wallet"), d.get("key")
-    asset, side = d.get("asset"), d.get("side")
+    d = request.get_json(silent=True) or {}
+    action = d.get("action")
+    wallet, key, asset = d.get("wallet"), d.get("key"), d.get("asset")
     meta = {"title": d.get("title"), "outcome": d.get("outcome"),
             "condition_id": d.get("condition_id")}
-    if action == "skip":
-        copytrade.mark_seen(wallet, key)
-        return jsonify({"ok": True, "message": "Skipped."})
     try:
-        if side == "buy":
-            amount = float(d.get("amount") or config.COPY_TRADE_USDC)
+        if action not in ("skip", "buy", "sell"):
+            raise _BadRequest("action must be 'skip', 'buy' or 'sell'")
+        if not wallet or not key:
+            raise _BadRequest("missing 'wallet' or 'key'")
+        if action == "skip":
+            copytrade.mark_seen(wallet, key)
+            return jsonify({"ok": True, "message": "Skipped."})
+        if not asset:
+            raise _BadRequest("missing 'asset'")
+        if action == "buy":
+            amount = _num(d.get("amount") or config.COPY_TRADE_USDC,
+                          "amount", minimum=0)
             r = paper.simulate_market_buy(client(), asset, amount, meta)
             copytrade.mark_seen(wallet, key)
             return jsonify({"ok": True, "message":
@@ -145,6 +167,8 @@ def api_decide():
         copytrade.mark_seen(wallet, key)
         return jsonify({"ok": True, "message":
                         f"Sold {r['shares']:.1f} shares for ${r['proceeds']:.2f}."})
+    except _BadRequest as e:
+        return _err(e, 400)
     except paper.PaperError as e:
         return _err(e, 400)
     except Exception as e:
@@ -176,14 +200,19 @@ def api_opportunities():
 @app.post("/api/trade")
 def api_trade():
     """Place a manual paper trade (from the market detail page)."""
-    d = request.get_json(force=True, silent=True) or {}
-    token, side = d.get("token_id"), d.get("side", "buy")
-    amount = float(d.get("amount") or 0)
+    d = request.get_json(silent=True) or {}
     meta = {"title": d.get("title"), "outcome": d.get("outcome"),
             "condition_id": d.get("condition_id")}
-    if amount <= 0:
-        return _err("enter an amount greater than 0")
     try:
+        token = d.get("token_id")
+        side = d.get("side", "buy")
+        if not token:
+            raise _BadRequest("missing 'token_id'")
+        if side not in ("buy", "sell"):
+            raise _BadRequest("'side' must be 'buy' or 'sell'")
+        amount = _num(d.get("amount"), "amount", minimum=0)
+        if amount <= 0:
+            raise _BadRequest("enter an amount greater than 0")
         if side == "buy":
             r = paper.simulate_market_buy(client(), token, amount, meta)
             return jsonify({"ok": True, "message":
@@ -192,6 +221,8 @@ def api_trade():
         r = paper.simulate_market_sell(client(), token, amount, meta)
         return jsonify({"ok": True, "message":
                         f"Sold {r['shares']:.1f} shares for ${r['proceeds']:.2f}."})
+    except _BadRequest as e:
+        return _err(e, 400)
     except paper.PaperError as e:
         return _err(e, 400)
     except Exception as e:

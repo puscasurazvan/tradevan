@@ -12,7 +12,7 @@ record is pointing.
 import math
 import time
 
-from . import data_api
+from . import data_api, pricing
 from .copytrade import age
 from .dealscore import recommend_stake
 from .format import best_bid_ask
@@ -142,7 +142,7 @@ def scan(client, top_traders=22, per_trader=18, force=False):
     for o in candidates:
         current, spread = None, None
         try:
-            book = client.get_order_book(o["asset"])
+            book = pricing.order_book(client, o["asset"])
             bid, ask = best_bid_ask(book)
             current = ask if ask is not None else bid
             if ask is not None and bid is not None:
