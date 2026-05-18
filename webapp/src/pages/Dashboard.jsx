@@ -8,11 +8,13 @@ import {
 import { Icon } from '../components/icons.jsx'
 import { Donut, EquityChart, ScenarioBar } from '../components/charts.jsx'
 import { useToast } from '../components/Toast.jsx'
+import ConfirmDialog from '../components/ConfirmDialog.jsx'
 
 export default function Dashboard() {
   const { data, loading, refresh } = usePoll(api.state, 8000)
   const toast = useToast()
   const [busy, setBusy] = useState('')
+  const [confirmReset, setConfirmReset] = useState(false)
 
   if (loading && !data) return <Loading label="Loading your portfolio…" />
   if (!data) {
@@ -27,6 +29,9 @@ export default function Dashboard() {
   const proj = p.projection
   const up = p.pnl >= 0
   const hasPos = p.positions.length > 0
+  // warn before the user runs dry — they can't open new bets without cash
+  const outOfCash = p.cash < 1
+  const lowCash = !outOfCash && p.cash < p.starting_balance * 0.05
 
   async function act(name, fn, okMsg) {
     setBusy(name)
@@ -60,6 +65,35 @@ export default function Dashboard() {
           Refresh
         </Button>
       </div>
+
+      {/* ── cash warning — can't open new bets without spendable cash ─ */}
+      {(outOfCash || lowCash) && (
+        <div
+          className={`flex items-start gap-2.5 rounded-lg border p-3 text-[13px]
+            leading-relaxed ${
+              outOfCash
+                ? 'border-down/35 bg-down/10 text-down'
+                : 'border-gold/30 bg-gold/10 text-gold'
+            }`}
+        >
+          <Icon name="info" size={16} className="mt-0.5 shrink-0" />
+          <div>
+            {outOfCash ? (
+              <>
+                <strong>You're out of cash.</strong> Your full balance is tied up in open
+                bets — you can't set up new trades until a position resolves, or you reset
+                your paper money below.
+              </>
+            ) : (
+              <>
+                <strong>Running low on cash.</strong> Only {usd(p.cash)} left to trade
+                with. Plan upcoming trades around that, wait for a bet to resolve, or reset
+                your paper money below.
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── value + equity, projection ───────────────────────────── */}
       <div className="grid gap-5 lg:grid-cols-3 xl:grid-cols-4">
@@ -247,10 +281,7 @@ export default function Dashboard() {
             size="sm"
             className="mt-2 w-full"
             disabled={busy === 'reset'}
-            onClick={() => {
-              if (confirm('Reset your paper portfolio? This clears every position and trade.'))
-                act('reset', api.resetPaper, 'Reset.')
-            }}
+            onClick={() => setConfirmReset(true)}
           >
             Reset paper money
           </Button>
@@ -265,6 +296,16 @@ export default function Dashboard() {
           <Link className="font-semibold text-violet" to="/learn">explainer</Link>.
         </InfoNote>
       )}
+
+      <ConfirmDialog
+        open={confirmReset}
+        title="Reset paper portfolio?"
+        message="This clears every open position and trade, and restores your starting virtual balance. It can't be undone."
+        confirmLabel="Reset"
+        icon="refresh"
+        onClose={() => setConfirmReset(false)}
+        onConfirm={() => act('reset', api.resetPaper, 'Reset.')}
+      />
     </div>
   )
 }
