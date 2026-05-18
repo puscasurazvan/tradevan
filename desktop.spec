@@ -7,6 +7,8 @@ from PyInstaller.utils.hooks import collect_all
 datas = [('webapp/dist', 'dist')]
 if os.path.exists('polytrader/VERSION'):          # build stamp written by CI
     datas.append(('polytrader/VERSION', 'polytrader'))
+if os.path.exists('polytrader/UPDATE_TOKEN'):     # update token baked by CI
+    datas.append(('polytrader/UPDATE_TOKEN', 'polytrader'))
 binaries = []
 hiddenimports = ['polytrader', 'webui', 'webui.app']
 

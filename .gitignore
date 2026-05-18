@@ -17,6 +17,10 @@ webapp/dist/
 /build/
 /dist/
 
+# CI-generated, baked into the build — never commit
+polytrader/VERSION
+polytrader/UPDATE_TOKEN
+
 # Local runtime data
 state/
 data/

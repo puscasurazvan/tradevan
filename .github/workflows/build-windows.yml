@@ -22,6 +22,18 @@ jobs:
         run: |
           echo "build #${{ github.run_number }}" > polytrader/VERSION
 
+      - name: Bake in the update token
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.UPDATER_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            printf '%s' "$TOKEN" > polytrader/UPDATE_TOKEN
+            echo "Update token baked into the build."
+          else
+            echo "No UPDATER_TOKEN secret set — the build will ask for a token instead."
+          fi
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:

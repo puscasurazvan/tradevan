@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import httpx
 
@@ -35,8 +36,21 @@ def load_settings() -> dict:
 
 
 def get_token() -> str:
-    return (load_settings().get("github_token")
-            or os.environ.get("TRADEVAN_TOKEN") or "").strip()
+    """The GitHub token, in priority order:
+    1. a token the user saved in the app (settings.json)
+    2. the TRADEVAN_TOKEN environment variable
+    3. a token baked into the build by CI (from the UPDATER_TOKEN secret)
+    """
+    saved = (load_settings().get("github_token") or "").strip()
+    if saved:
+        return saved
+    env = (os.environ.get("TRADEVAN_TOKEN") or "").strip()
+    if env:
+        return env
+    try:
+        return (Path(__file__).resolve().parent / "UPDATE_TOKEN").read_text().strip()
+    except Exception:
+        return ""
 
 
 def set_token(token: str) -> None:
