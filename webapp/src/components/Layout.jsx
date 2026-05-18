@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { NavLink, Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { Icon } from './icons.jsx'
@@ -35,18 +35,32 @@ function Logo() {
 export default function Layout({ children }) {
   const [version, setVersion] = useState('')
   const [updateOpen, setUpdateOpen] = useState(false)
+  // the build we've already popped the dialog for — so a dismissed update
+  // doesn't keep re-opening, but a newer build still does
+  const notifiedBuild = useRef(null)
 
   useEffect(() => {
     fetch('/api/state')
       .then((r) => r.json())
       .then((d) => setVersion(d.version || ''))
       .catch(() => {})
-    // automatically pop the dialog when a newer build is available
-    api.updateCheck()
-      .then((i) => {
-        if (i.update_available) setUpdateOpen(true)
-      })
-      .catch(() => {})
+
+    // check for updates at launch, then every 15 min — so a build that
+    // ships while the app is open still pops the dialog, no restart needed
+    async function checkUpdate() {
+      try {
+        const i = await api.updateCheck()
+        if (i.update_available && i.latest_build !== notifiedBuild.current) {
+          notifiedBuild.current = i.latest_build
+          setUpdateOpen(true)
+        }
+      } catch {
+        /* offline or no token — try again next interval */
+      }
+    }
+    checkUpdate()
+    const t = setInterval(checkUpdate, 15 * 60 * 1000)
+    return () => clearInterval(t)
   }, [])
 
   return (

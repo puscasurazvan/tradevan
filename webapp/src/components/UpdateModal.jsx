@@ -133,18 +133,6 @@ export default function UpdateModal({ open, onClose }) {
                 You're on the latest build.
               </p>
             )}
-
-            {info.has_token && (
-              <button
-                onClick={async () => {
-                  setToken('')
-                  setInfo(await api.setUpdateToken(''))
-                }}
-                className="text-[11px] text-ink-faint transition hover:text-ink-dim"
-              >
-                remove saved token
-              </button>
-            )}
           </div>
         )}
       </div>
