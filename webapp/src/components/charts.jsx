@@ -79,6 +79,17 @@ export function EquityChart({ points, height = 200, baseline }) {
 
     const base = baseline ?? data[0].value
 
+    // peak / trough — and a tight y-range built from them, so the curve
+    // fills the chart height instead of floating in a band of empty space
+    let lo = data[0]
+    let hi = data[0]
+    for (const d of data) {
+      if (d.value < lo.value) lo = d
+      if (d.value > hi.value) hi = d
+    }
+    const rLo = Math.min(lo.value, base)
+    const rHi = Math.max(hi.value, base)
+
     const chart = createChart(el, {
       width: el.clientWidth,
       height,
@@ -92,7 +103,14 @@ export function EquityChart({ points, height = 200, baseline }) {
         vertLines: { visible: false },
         horzLines: { color: CHART.grid },
       },
-      rightPriceScale: { borderVisible: false },
+      rightPriceScale: {
+        borderVisible: false,
+        scaleMargins: { top: 0.16, bottom: 0.16 },
+      },
+      localization: {
+        priceFormatter: (p) =>
+          '$' + Number(p).toLocaleString('en-US', { maximumFractionDigits: 0 }),
+      },
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
       crosshair: {
         mode: CrosshairMode.Magnet,
@@ -116,6 +134,10 @@ export function EquityChart({ points, height = 200, baseline }) {
       lineWidth: 2,
       priceLineVisible: false,
       lastValueVisible: false,
+      autoscaleInfoProvider: () => {
+        const pad = (rHi - rLo) * 0.2 || Math.max(1, rHi * 0.02)
+        return { priceRange: { minValue: rLo - pad, maxValue: rHi + pad } }
+      },
     })
     series.setData(data)
     series.createPriceLine({
@@ -123,13 +145,7 @@ export function EquityChart({ points, height = 200, baseline }) {
       axisLabelVisible: true, title: 'start',
     })
 
-    // min / max markers
-    let lo = data[0]
-    let hi = data[0]
-    for (const d of data) {
-      if (d.value < lo.value) lo = d
-      if (d.value > hi.value) hi = d
-    }
+    // mark the peak and trough
     createSeriesMarkers(series, [
       { time: hi.time, position: 'aboveBar', shape: 'circle', color: CHART.up },
       { time: lo.time, position: 'belowBar', shape: 'circle', color: CHART.down },
