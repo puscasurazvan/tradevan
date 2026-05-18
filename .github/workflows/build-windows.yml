@@ -94,16 +94,25 @@ jobs:
           path: installer_out/TradeVan-Setup.exe
           if-no-files-found: error
 
+      - name: Checksum the installer
+        shell: bash
+        run: |
+          cd installer_out
+          sha256sum TradeVan-Setup.exe > TradeVan-Setup.exe.sha256
+          cat TradeVan-Setup.exe.sha256
+
       - name: Publish the latest release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
-          gh release create latest installer_out/TradeVan-Setup.exe \
+          gh release create latest \
+            installer_out/TradeVan-Setup.exe \
+            installer_out/TradeVan-Setup.exe.sha256 \
             --repo "$GITHUB_REPOSITORY" \
             --title "TradeVan v${{ steps.ver.outputs.version }}" \
-            --notes "Automatically built from the newest commit on \`main\`. Download **TradeVan-Setup.exe** below and run it — it installs TradeVan for the current user (no admin needed) and creates Start Menu and Desktop shortcuts."
+            --notes "Automatically built from the newest commit on \`main\`. Download **TradeVan-Setup.exe** below and run it — it installs TradeVan for the current user (no admin needed) and creates Start Menu and Desktop shortcuts. The in-app updater verifies the download against \`TradeVan-Setup.exe.sha256\` before installing."
 
       - name: Commit the version bump
         if: steps.ver.outputs.bumped == 'yes'

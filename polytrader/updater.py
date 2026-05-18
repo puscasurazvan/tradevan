@@ -1,14 +1,17 @@
 """In-app updater — checks GitHub for a newer TradeVan build and installs it.
 
-The repo is private, so this uses a read-only GitHub token the user pastes
-once. It is stored locally in STATE_DIR/settings.json and is NEVER baked into
-the distributed .exe.
+The repo is private, so the updater needs a GitHub token to read releases.
+CI bakes a token into the build (the UPDATER_TOKEN secret); this MUST be a
+fine-grained, READ-ONLY token scoped to this repo — it is extractable from
+the distributed .exe, and a read-only token cannot tamper with a release.
+A user can also paste their own token (stored in STATE_DIR/settings.json),
+which takes precedence over the baked one.
 
-Self-install works only in the frozen .exe: it downloads the new installer
-and runs it silently. Inno Setup closes this app, upgrades the files in
-place, and relaunches TradeVan.
+Self-install works only in the frozen .exe: it downloads the new installer,
+verifies it against the release's published SHA-256, then runs it. Inno Setup
+closes this app, upgrades the files in place, and relaunches TradeVan.
 """
-import json
+import hashlib
 import os
 import re
 import subprocess
@@ -16,25 +19,25 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 
 from . import config
+from .state import read_json, write_json
 
 REPO = "puscasurazvan/tradevan"
 SETTINGS_PATH = config.STATE_DIR / "settings.json"
 _LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
+# only these hosts may serve an update asset — the GitHub release API
+_ASSET_HOSTS = {"api.github.com"}
 
 
 # --- settings (the GitHub token) ------------------------------------------
 
 def load_settings() -> dict:
-    if SETTINGS_PATH.exists():
-        try:
-            return json.loads(SETTINGS_PATH.read_text())
-        except (json.JSONDecodeError, OSError):
-            pass
-    return {}
+    data = read_json(SETTINGS_PATH, {})
+    return data if isinstance(data, dict) else {}
 
 
 def get_token() -> str:
@@ -58,7 +61,7 @@ def get_token() -> str:
 def set_token(token: str) -> None:
     settings = load_settings()
     settings["github_token"] = (token or "").strip()
-    SETTINGS_PATH.write_text(json.dumps(settings, indent=2))
+    write_json(SETTINGS_PATH, settings)
 
 
 # --- helpers ---------------------------------------------------------------
@@ -121,12 +124,25 @@ def check() -> dict:
     return info
 
 
-def install() -> dict:
-    """Download the latest installer and run it invisibly. Frozen build only.
+def _sha256(path) -> str:
+    """SHA-256 of a file, streamed so a large installer isn't held in memory."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 16), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
-    The Inno Setup installer closes this running app, upgrades the files in
-    place, and relaunches TradeVan via its [Run] section — so there is no
-    fragile file-swap to manage here.
+
+def install() -> dict:
+    """Download the latest installer, verify it, and run it. Frozen build only.
+
+    Integrity: the release ships a `.sha256` checksum asset; the download is
+    hashed and compared before anything is executed. install() refuses to run
+    a binary it could not verify — a release with no checksum, or a checksum
+    mismatch, aborts the update instead of silently executing.
+
+    The Inno Setup installer then closes this app, upgrades the files in
+    place, and relaunches TradeVan via its [Run] section.
     """
     if not getattr(sys, "frozen", False):
         raise RuntimeError("Updates apply to the installed app, not the dev server.")
@@ -138,15 +154,44 @@ def install() -> dict:
         release = client.get(_LATEST)
         release.raise_for_status()
         assets = release.json().get("assets", [])
-        asset = next((a for a in assets if a["name"].lower().endswith(".exe")), None)
-        if not asset:
+        installer = next((a for a in assets
+                          if a["name"].lower().endswith(".exe")), None)
+        checksum = next((a for a in assets
+                         if a["name"].lower().endswith(".sha256")), None)
+        if not installer:
             raise RuntimeError("The latest release has no installer asset.")
-        binary = client.get(asset["url"], headers={"Accept": "application/octet-stream"})
+        if not checksum:
+            raise RuntimeError("This release has no checksum to verify against "
+                               "— update manually from the releases page.")
+        # the API hands us asset URLs; never follow one off GitHub
+        for asset in (installer, checksum):
+            if urlparse(asset["url"]).hostname not in _ASSET_HOSTS:
+                raise RuntimeError("Refusing an update asset from an "
+                                   "unexpected host.")
+        binary = client.get(installer["url"],
+                            headers={"Accept": "application/octet-stream"})
         binary.raise_for_status()
+        sums = client.get(checksum["url"],
+                          headers={"Accept": "application/octet-stream"})
+        sums.raise_for_status()
 
-    setup = os.path.join(tempfile.gettempdir(), "TradeVan-Setup.exe")
+    expected = sums.text.strip().split()[0].lower()
+
+    # write into a private, unpredictable directory (mkdtemp → 0700) so no
+    # other local process can swap the file between writing it and running it
+    workdir = tempfile.mkdtemp(prefix="tradevan-update-")
+    setup = os.path.join(workdir, "TradeVan-Setup.exe")
     with open(setup, "wb") as f:
         f.write(binary.content)
+
+    actual = _sha256(setup)
+    if actual != expected:
+        try:
+            os.remove(setup)
+        except OSError:
+            pass
+        raise RuntimeError("Update failed its integrity check — the download "
+                            "did not match the published checksum.")
 
     # run the installer with NO visible UI — /VERYSILENT hides even the
     # progress window, so an update just looks like the app restarting.

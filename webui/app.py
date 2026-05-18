@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -27,6 +28,28 @@ if getattr(sys, "frozen", False):
 else:
     DIST = Path(__file__).resolve().parent.parent / "webapp" / "dist"
 app = Flask(__name__)
+
+# Hosts allowed to make state-changing calls — only the loopback interface
+# this server and the dev proxy run on.
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+@app.before_request
+def _block_cross_origin():
+    """CSRF guard. This server binds 127.0.0.1, but any web page the user
+    visits could still POST to it from their browser (e.g. to trigger
+    /api/update/run or wipe the portfolio). A real browser always sends an
+    `Origin` header on a state-changing request, so reject any mutating
+    request whose Origin is not loopback. Requests with no Origin come from
+    non-browser clients (curl, the app itself) — CSRF needs a browser."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    origin = request.headers.get("Origin")
+    if not origin:
+        return None
+    if urlparse(origin).hostname not in _LOOPBACK_HOSTS:
+        return _err("cross-origin request blocked", 403)
+    return None
 
 
 def client():
