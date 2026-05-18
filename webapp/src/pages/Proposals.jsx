@@ -50,7 +50,7 @@ export default function Proposals() {
       <div className="flex items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl text-ink">Copy Trades</h1>
-          <p className="mt-0.5 text-sm text-ink-faint">
+          <p className="mt-0.5 max-w-2xl text-sm text-ink-faint">
             Every trade from a wallet you follow, scored by the decision engine.
             It tells you what to copy, why, and how much — you make the call.
           </p>
@@ -93,7 +93,7 @@ export default function Proposals() {
           </Empty>
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {visible.map((p) => (
             <ProposalCard key={p.key} p={p} busy={busy} onDecide={decide} />
           ))}
@@ -103,7 +103,7 @@ export default function Proposals() {
       {sells.length > 0 && (
         <div className="space-y-3 pt-2">
           <h2 className="text-base text-ink">Exits — traders selling out</h2>
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {sells.map((p) => (
               <SellCard key={p.key} p={p} busy={busy} onDecide={decide} />
             ))}

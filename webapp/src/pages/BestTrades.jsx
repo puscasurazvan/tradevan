@@ -57,7 +57,7 @@ export default function BestTrades() {
       <div className="flex items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl text-ink">Best Trades</h1>
-          <p className="mt-0.5 text-sm text-ink-faint">
+          <p className="mt-0.5 max-w-2xl text-sm text-ink-faint">
             Markets where the most successful Polymarket traders are converging right now.
           </p>
         </div>
@@ -89,7 +89,7 @@ export default function BestTrades() {
           </Empty>
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {visible.map((o) => (
             <OppCard key={o.asset} o={o} toast={toast} refresh={() => load(false)} />
           ))}

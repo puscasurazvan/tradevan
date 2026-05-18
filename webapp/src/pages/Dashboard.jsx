@@ -52,7 +52,7 @@ export default function Dashboard() {
       <div className="flex items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl text-ink">Your Portfolio</h1>
-          <p className="mt-0.5 text-sm text-ink-faint">
+          <p className="mt-0.5 max-w-2xl text-sm text-ink-faint">
             Paper trading — virtual money, live Polymarket prices. Refreshes automatically.
           </p>
         </div>
@@ -62,8 +62,9 @@ export default function Dashboard() {
       </div>
 
       {/* ── value + equity, projection ───────────────────────────── */}
-      <div className="grid gap-5 lg:grid-cols-3">
-        <Card className="rise p-6 lg:col-span-2">
+      <div className="grid gap-5 lg:grid-cols-3 xl:grid-cols-4">
+        {/* equity card spans 3/4 on xl so the curve gets real width */}
+        <Card className="rise p-6 lg:col-span-2 xl:col-span-3">
           <div className="flex items-start justify-between gap-4">
             <Stat
               big
@@ -137,9 +138,9 @@ export default function Dashboard() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="text-left text-[10px] uppercase tracking-[0.12em] text-ink-faint">
+                  <tr className="border-b border-border text-left text-[10px] uppercase tracking-[0.12em] text-ink-faint">
                     <th className="pb-2 pr-3 font-medium">Bet</th>
-                    <th className="pb-2 px-3 font-medium">Now</th>
+                    <th className="pb-2 px-3 text-right font-medium">Now</th>
                     <th className="pb-2 px-3 text-right font-medium">Value</th>
                     <th className="pb-2 px-3 text-right font-medium">If it wins</th>
                     <th className="pb-2 pl-3 text-right font-medium">If it loses</th>
@@ -281,10 +282,10 @@ function PositionRow({ pos }) {
       <td className="py-2.5 pr-3">
         <div className="flex items-center gap-2">
           <OutcomeBadge outcome={pos.outcome} size="sm" />
-          <span className="max-w-[230px] truncate text-ink-dim">{pos.title}</span>
+          <span className="max-w-[230px] truncate text-ink-dim xl:max-w-[420px]">{pos.title}</span>
         </div>
       </td>
-      <td className="px-3 tnum text-ink">{prob(pos.cur_price)}</td>
+      <td className="px-3 text-right tnum text-ink">{prob(pos.cur_price)}</td>
       <td className="px-3 text-right">
         <div className="tnum text-ink">{usd(pos.value)}</div>
         <div className={`tnum text-[11px] ${up ? 'text-up' : 'text-down'}`}>

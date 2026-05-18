@@ -31,7 +31,7 @@ export default function Markets() {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl text-ink">Markets</h1>
-        <p className="mt-0.5 text-sm text-ink-faint">
+        <p className="mt-0.5 max-w-2xl text-sm text-ink-faint">
           Live Polymarket questions. Each price is the market's odds — 60% means a 60%
           chance. Open one to place a paper trade.
         </p>
@@ -70,7 +70,7 @@ export default function Markets() {
           </Empty>
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
           {markets.map((m) => (
             <MarketCard key={m.condition_id} m={m} />
           ))}

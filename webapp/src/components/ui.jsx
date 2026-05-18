@@ -103,7 +103,7 @@ export function ProbBar({ price, outcome, className = '' }) {
 // --- Info note (beginner explainer) -----------------------------------
 export function InfoNote({ children, className = '' }) {
   return (
-    <div className={`flex gap-2.5 rounded-lg border border-violet/25 bg-violet/8 p-3
+    <div className={`flex max-w-4xl gap-2.5 rounded-lg border border-violet/25 bg-violet/8 p-3
       text-[13px] leading-relaxed text-ink-dim ${className}`}>
       <Icon name="info" size={16} className="mt-0.5 shrink-0 text-violet" />
       <div>{children}</div>

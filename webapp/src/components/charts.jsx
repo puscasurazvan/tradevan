@@ -1,4 +1,5 @@
 // Hand-built SVG charts — no chart library, full design control.
+import { useState } from 'react'
 
 /** Donut / ring chart. segments: [{ label, value, color }]. */
 export function Donut({ segments, size = 156, thickness = 18, children }) {
@@ -15,11 +16,13 @@ export function Donut({ segments, size = 156, thickness = 18, children }) {
         />
         {segments.map((s, i) => {
           const len = (Math.max(0, s.value) / total) * circ
+          // small gap between segments for crisp separation
+          const gap = len > 4 ? 1.4 : 0
           const el = (
             <circle
               key={i} cx={size / 2} cy={size / 2} r={r} fill="none"
-              stroke={s.color} strokeWidth={thickness}
-              strokeDasharray={`${len} ${circ - len}`}
+              stroke={s.color} strokeWidth={thickness} strokeLinecap="butt"
+              strokeDasharray={`${Math.max(0, len - gap)} ${circ - len + gap}`}
               strokeDashoffset={-offset}
             />
           )
@@ -36,8 +39,17 @@ export function Donut({ segments, size = 156, thickness = 18, children }) {
   )
 }
 
-/** Equity curve — area + line. points: [{ ts, value }]. */
-export function EquityChart({ points, height = 72, baseline }) {
+const fmtUsd = (n) =>
+  '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 })
+
+/**
+ * Equity curve — area + line with gridlines, baseline reference,
+ * min/max markers and a hover tooltip.
+ * points: [{ ts, value }].
+ */
+export function EquityChart({ points, height = 96, baseline }) {
+  const [hover, setHover] = useState(null)
+
   if (!points || points.length < 2) {
     return (
       <div
@@ -49,49 +61,148 @@ export function EquityChart({ points, height = 72, baseline }) {
       </div>
     )
   }
+
   const vals = points.map((p) => p.value)
-  const min = Math.min(...vals, baseline ?? Infinity)
-  const max = Math.max(...vals, baseline ?? -Infinity)
+  const rawMin = Math.min(...vals, baseline ?? Infinity)
+  const rawMax = Math.max(...vals, baseline ?? -Infinity)
+  // pad the range a touch so the line never hugs the edges
+  const pad = (rawMax - rawMin || 1) * 0.12
+  const min = rawMin - pad
+  const max = rawMax + pad
   const span = max - min || 1
+
   const W = 100
   const H = 100
-  const coords = points.map((p, i) => {
-    const x = (i / (points.length - 1)) * W
-    const y = H - ((p.value - min) / span) * H
-    return [x, y]
-  })
+  const xAt = (i) => (i / (points.length - 1)) * W
+  const yAt = (v) => H - ((v - min) / span) * H
+
+  const coords = points.map((p, i) => [xAt(i), yAt(p.value)])
   const line = coords
     .map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`)
     .join(' ')
   const area = `${line} L${W} ${H} L0 ${H} Z`
+
   const last = vals[vals.length - 1]
   const up = baseline == null || last >= baseline
   const color = up ? 'var(--color-up)' : 'var(--color-down)'
+
+  const baseY = baseline != null ? yAt(baseline) : null
+  const maxI = vals.indexOf(Math.max(...vals))
+  const minI = vals.indexOf(Math.min(...vals))
+
+  // three horizontal gridlines at quartiles
+  const grid = [0.25, 0.5, 0.75].map((f) => f * H)
+
+  function onMove(e) {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const rx = (e.clientX - rect.left) / rect.width
+    const i = Math.round(Math.max(0, Math.min(1, rx)) * (points.length - 1))
+    setHover(i)
+  }
+
+  const uid = 'eq'
   return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      preserveAspectRatio="none"
-      width="100%"
-      height={height}
-      style={{ display: 'block' }}
-    >
-      <defs>
-        <linearGradient id="eq-grad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.3" />
-          <stop offset="100%" stopColor={color} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={area} fill="url(#eq-grad)" />
-      <path
-        d={line}
-        fill="none"
-        stroke={color}
-        strokeWidth="2"
-        vectorEffect="non-scaling-stroke"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-    </svg>
+    <div className="relative select-none" style={{ height }}>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        width="100%"
+        height={height}
+        style={{ display: 'block', overflow: 'visible' }}
+        onMouseMove={onMove}
+        onMouseLeave={() => setHover(null)}
+      >
+        <defs>
+          <linearGradient id={`${uid}-grad`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={color} stopOpacity="0.32" />
+            <stop offset="100%" stopColor={color} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+
+        {/* gridlines */}
+        {grid.map((y) => (
+          <line
+            key={y} x1="0" y1={y} x2={W} y2={y}
+            stroke="var(--color-border-soft)" strokeWidth="1"
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
+
+        {/* baseline reference (starting balance) */}
+        {baseY != null && (
+          <line
+            x1="0" y1={baseY} x2={W} y2={baseY}
+            stroke="var(--color-ink-faint)" strokeWidth="1"
+            strokeDasharray="3 3" vectorEffect="non-scaling-stroke"
+          />
+        )}
+
+        <path d={area} fill={`url(#${uid}-grad)`} />
+        <path
+          d={line} fill="none" stroke={color} strokeWidth="2"
+          vectorEffect="non-scaling-stroke"
+          strokeLinejoin="round" strokeLinecap="round"
+        />
+
+        {/* min / max markers */}
+        {[maxI, minI].map((i, k) => (
+          <circle
+            key={k} cx={xAt(i)} cy={yAt(vals[i])} r="2.4"
+            fill="var(--color-surface)" stroke={k ? 'var(--color-down)' : 'var(--color-up)'}
+            strokeWidth="1.6" vectorEffect="non-scaling-stroke"
+          />
+        ))}
+
+        {/* hover crosshair + dot */}
+        {hover != null && (
+          <>
+            <line
+              x1={xAt(hover)} y1="0" x2={xAt(hover)} y2={H}
+              stroke="var(--color-ink-faint)" strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
+            />
+            <circle
+              cx={xAt(hover)} cy={yAt(vals[hover])} r="3"
+              fill={color} stroke="var(--color-surface)" strokeWidth="1.6"
+              vectorEffect="non-scaling-stroke"
+            />
+          </>
+        )}
+      </svg>
+
+      {/* baseline label */}
+      {baseY != null && (
+        <span
+          className="tnum pointer-events-none absolute left-0 -translate-y-1/2
+            rounded bg-surface/80 px-1 text-[9px] text-ink-faint"
+          style={{ top: `${(baseY / H) * 100}%` }}
+        >
+          start {fmtUsd(baseline)}
+        </span>
+      )}
+
+      {/* max value label */}
+      <span
+        className="tnum pointer-events-none absolute right-0 top-0 text-[9px] text-up"
+      >
+        {fmtUsd(rawMax)}
+      </span>
+
+      {/* hover tooltip */}
+      {hover != null && (
+        <div
+          className="tnum pointer-events-none absolute -translate-x-1/2 -translate-y-full
+            rounded-md border border-border bg-surface-2 px-2 py-1 text-[10px]
+            text-ink shadow-lg"
+          style={{
+            left: `${Math.min(88, Math.max(12, (xAt(hover) / W) * 100))}%`,
+            top: `${(yAt(vals[hover]) / H) * 100}%`,
+          }}
+        >
+          {fmtUsd(vals[hover])}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -100,10 +211,14 @@ export function ScenarioBar({ value, min, max, color }) {
   const span = max - min || 1
   const pct = Math.max(2, Math.min(100, ((value - min) / span) * 100))
   return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2">
+    <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2 ring-1 ring-inset ring-border-soft">
       <div
         className="h-full rounded-full transition-all duration-500"
-        style={{ width: `${pct}%`, background: color }}
+        style={{
+          width: `${pct}%`,
+          background: color,
+          boxShadow: `0 0 8px -1px ${color}`,
+        }}
       />
     </div>
   )

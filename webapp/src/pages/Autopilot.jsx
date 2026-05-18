@@ -48,12 +48,13 @@ export default function Autopilot() {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl text-ink">Autopilot</h1>
-        <p className="mt-0.5 text-sm text-ink-faint">
+        <p className="mt-0.5 max-w-2xl text-sm text-ink-faint">
           Let the decision engine place its strongest picks for you — cautiously,
           and with every action logged.
         </p>
       </div>
 
+      <div className="grid gap-5 xl:grid-cols-2">
       {/* control */}
       <Card className="rise p-6">
         <div className="flex items-center justify-between gap-4">
@@ -99,6 +100,8 @@ export default function Autopilot() {
           ))}
         </ul>
       </Card>
+
+      </div>
 
       {/* activity log */}
       <Card className="rise p-5">

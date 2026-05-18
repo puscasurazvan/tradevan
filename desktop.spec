@@ -48,6 +48,7 @@ exe = EXE(
     a.datas,
     [],
     name='TradeVan',
+    icon='tradevan.ico',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

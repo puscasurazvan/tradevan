@@ -52,7 +52,7 @@ export default function Layout({ children }) {
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-40 border-b border-border bg-bg/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-5 px-5">
+        <div className="mx-auto flex h-16 max-w-[1800px] items-center gap-5 px-6 lg:px-8">
           <Link to="/" className="flex items-center gap-2.5">
             <Logo />
             <div className="leading-none">
@@ -107,9 +107,9 @@ export default function Layout({ children }) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-5 py-7">{children}</main>
+      <main className="mx-auto max-w-[1800px] px-6 py-7 lg:px-8">{children}</main>
 
-      <footer className="mx-auto max-w-6xl px-5 pb-10 pt-2 text-center text-xs text-ink-faint">
+      <footer className="mx-auto max-w-[1800px] px-6 pb-10 pt-2 text-center text-xs text-ink-faint lg:px-8">
         Virtual money · live Polymarket prices · no wallet, no risk.
         Real-money trading stays on the command-line tools.
         {version && <span className="ml-1 opacity-70">· {version}</span>}
