@@ -64,6 +64,10 @@ Python changes.
 
 ## Conventions
 
+- App version: bump the repo-root `VERSION` file (`v1`, `v2`…) for a
+  human release number. CI stamps `polytrader/VERSION` as
+  `<vN> · build #<run_number>` — the `build #N` is the monotonic number
+  the updater compares; `polytrader/VERSION` itself is git-ignored.
 - Frontend: plain JSX (no TypeScript), Tailwind v4 tokens (`bg-bg`,
   `text-ink`, `text-gold`…); components in `src/components`, pages in `src/pages`.
 - Python: stdlib + `requirements.txt` deps; module-level docstrings.

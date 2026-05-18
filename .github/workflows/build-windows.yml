@@ -20,7 +20,9 @@ jobs:
       - name: Stamp the build version
         shell: bash
         run: |
-          echo "build #${{ github.run_number }}" > polytrader/VERSION
+          # human version (v1, v2…) comes from the committed VERSION file;
+          # the build #N keeps a monotonic number for the updater to compare
+          echo "$(cat VERSION) · build #${{ github.run_number }}" > polytrader/VERSION
 
       - name: Bake in the update token
         shell: bash
@@ -78,5 +80,5 @@ jobs:
           gh release delete latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
           gh release create latest installer_out/TradeVan-Setup.exe \
             --repo "$GITHUB_REPOSITORY" \
-            --title "TradeVan — latest (build #${{ github.run_number }})" \
+            --title "TradeVan $(cat VERSION) — latest (build #${{ github.run_number }})" \
             --notes "Automatically built from the newest commit on \`main\`. Download **TradeVan-Setup.exe** below and run it — it installs TradeVan for the current user (no admin needed) and creates Start Menu and Desktop shortcuts."
