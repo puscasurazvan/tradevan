@@ -56,14 +56,20 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
 
-      - name: Build the Windows executable
+      - name: Build the onedir bundle
         run: pyinstaller desktop.spec
 
-      - name: Upload TradeVan.exe (artifact)
+      - name: Build the installer
+        shell: bash
+        run: |
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" \
+            "/DAppVersion=${{ github.run_number }}" installer.iss
+
+      - name: Upload installer (artifact)
         uses: actions/upload-artifact@v4
         with:
           name: TradeVan-Windows
-          path: dist/TradeVan.exe
+          path: installer_out/TradeVan-Setup.exe
           if-no-files-found: error
 
       - name: Publish the latest release
@@ -72,7 +78,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
-          gh release create latest dist/TradeVan.exe \
+          gh release create latest installer_out/TradeVan-Setup.exe \
             --repo "$GITHUB_REPOSITORY" \
             --title "TradeVan — latest (build #${{ github.run_number }})" \
-            --notes "Automatically built from the newest commit on \`main\`. Download **TradeVan.exe** below — this release always holds the current version."
+            --notes "Automatically built from the newest commit on \`main\`. Download **TradeVan-Setup.exe** below and run it — it installs TradeVan for the current user (no admin needed) and creates Start Menu and Desktop shortcuts."

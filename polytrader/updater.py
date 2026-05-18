@@ -4,14 +4,16 @@ The repo is private, so this uses a read-only GitHub token the user pastes
 once. It is stored locally in STATE_DIR/settings.json and is NEVER baked into
 the distributed .exe.
 
-Self-install works only in the frozen .exe: it downloads the new build, then
-a tiny batch script swaps the running file and relaunches.
+Self-install works only in the frozen .exe: it downloads the new installer
+and runs it silently. Inno Setup closes this app, upgrades the files in
+place, and relaunches TradeVan.
 """
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -111,7 +113,12 @@ def check() -> dict:
 
 
 def install() -> dict:
-    """Download the latest .exe, swap it in, and relaunch. Frozen build only."""
+    """Download the latest installer and run it silently. Frozen build only.
+
+    The Inno Setup installer closes this running app, upgrades the files in
+    place, and relaunches TradeVan via its [Run] section — so there is no
+    fragile file-swap to manage here.
+    """
     if not getattr(sys, "frozen", False):
         raise RuntimeError("Updates apply to the installed app, not the dev server.")
     token = get_token()
@@ -124,33 +131,21 @@ def install() -> dict:
         assets = release.json().get("assets", [])
         asset = next((a for a in assets if a["name"].lower().endswith(".exe")), None)
         if not asset:
-            raise RuntimeError("The latest release has no .exe asset.")
+            raise RuntimeError("The latest release has no installer asset.")
         binary = client.get(asset["url"], headers={"Accept": "application/octet-stream"})
         binary.raise_for_status()
 
-    exe = os.path.abspath(sys.executable)
-    folder = os.path.dirname(exe)
-    new_exe = os.path.join(folder, "TradeVan.new.exe")
-    with open(new_exe, "wb") as f:
+    setup = os.path.join(tempfile.gettempdir(), "TradeVan-Setup.exe")
+    with open(setup, "wb") as f:
         f.write(binary.content)
 
-    # a batch script that waits for this process to exit, swaps the file,
-    # relaunches, then deletes itself.
-    bat = os.path.join(folder, "_tradevan_update.bat")
-    with open(bat, "w") as f:
-        f.write(
-            "@echo off\r\n"
-            ":retry\r\n"
-            'move /y "TradeVan.new.exe" "TradeVan.exe" >nul 2>&1\r\n'
-            'if exist "TradeVan.new.exe" (\r\n'
-            "  timeout /t 1 /nobreak >nul\r\n"
-            "  goto retry\r\n"
-            ")\r\n"
-            'start "" "TradeVan.exe"\r\n'
-            'del "%~f0"\r\n'
-        )
-    subprocess.Popen(["cmd", "/c", bat], cwd=folder, creationflags=0x08000000)
+    # run the installer silently: it closes this app (CloseApplications),
+    # replaces the files, and relaunches TradeVan from its [Run] section.
+    subprocess.Popen(
+        [setup, "/SILENT", "/CLOSEAPPLICATIONS", "/NOCANCEL"],
+        creationflags=0x08000000,
+    )
 
-    # exit shortly so the HTTP response flushes and the .exe file unlocks
+    # exit shortly so the HTTP response flushes and the files unlock
     threading.Timer(1.2, lambda: os._exit(0)).start()
     return {"ok": True}

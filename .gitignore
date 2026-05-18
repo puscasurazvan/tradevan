@@ -16,6 +16,7 @@ node_modules/
 webapp/dist/
 /build/
 /dist/
+/installer_out/
 
 # CI-generated, baked into the build — never commit
 polytrader/VERSION

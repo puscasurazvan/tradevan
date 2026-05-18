@@ -1,5 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec — bundles TradeVan into a single Windows .exe."""
+"""PyInstaller spec — onedir build of TradeVan.
+
+Onedir (not onefile): the Python runtime ships as real files next to the
+.exe, so there is NO per-launch extraction to %TEMP%. That eliminates the
+intermittent 'Failed to load Python DLL' crash. The onedir folder is then
+wrapped into a Windows installer by installer.iss.
+"""
 import os
 from PyInstaller.utils.hooks import collect_all
 
@@ -44,20 +50,26 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,          # onedir: binaries go in COLLECT, not the exe
     name='TradeVan',
     icon='tradevan.ico',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    runtime_tmpdir=None,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+)
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    name='TradeVan',               # -> dist/TradeVan/TradeVan.exe + dist/TradeVan/_internal/
 )
