@@ -172,12 +172,40 @@ export interface AutopilotLogEntry {
   ts: number
 }
 
-/** GET /api/autopilot */
+/** A Strong pick the autopilot declined this cycle, with the reason. */
+export interface AutopilotSkip {
+  title: string
+  outcome?: string
+  reason: string
+}
+
+/** Tunable autopilot knobs. Fractions are 0..1 (e.g. stake_pct 0.04 = 4%). */
+export interface AutopilotSettings {
+  max_trades_per_day: number
+  cooldown_minutes: number
+  max_open_positions: number
+  stake_pct: number
+  stake_cap_pct: number
+  min_stake: number
+  cash_reserve_pct: number
+  min_price: number
+  max_price: number
+  drawdown_stop_pct: number
+}
+
+/** GET /api/autopilot, POST /api/autopilot/settings */
 export interface AutopilotResponse {
   enabled?: boolean
   trades_today?: number
+  spent_today?: number
   max_per_day?: number
-  min_cash?: number
+  last_tick?: number
+  last_trade_ts?: number
+  peak_equity?: number
+  last_equity?: number
+  drawdown_pct?: number
+  settings?: AutopilotSettings
+  skipped?: AutopilotSkip[]
   log?: AutopilotLogEntry[]
 }
 

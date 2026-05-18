@@ -4,6 +4,7 @@ import type {
   ProposalsResponse,
   OpportunitiesResponse,
   AutopilotResponse,
+  AutopilotSettings,
   AutopilotToggleResponse,
   MarketsResponse,
   MarketResponse,
@@ -66,6 +67,8 @@ export const api = {
     req<AutopilotResponse>('/api/autopilot', undefined, signal),
   toggleAutopilot: (enabled: boolean) =>
     req<AutopilotToggleResponse>('/api/autopilot/toggle', post({ enabled })),
+  updateAutopilotSettings: (settings: Partial<AutopilotSettings>) =>
+    req<AutopilotResponse>('/api/autopilot/settings', post(settings)),
   updateCheck: (signal?: AbortSignal) =>
     req<UpdateCheckResponse>('/api/update/check', undefined, signal),
   setUpdateToken: (token: string) =>
