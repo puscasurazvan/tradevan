@@ -19,7 +19,8 @@ jobs:
 
       - name: Stamp the build version
         shell: bash
-        run: echo "build #${{ github.run_number }}" > polytrader/VERSION
+        run: |
+          echo "build #${{ github.run_number }}" > polytrader/VERSION
 
       - name: Set up Node
         uses: actions/setup-node@v4
