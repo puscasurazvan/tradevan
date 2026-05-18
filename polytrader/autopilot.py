@@ -66,6 +66,16 @@ def status():
     }
 
 
+def reset():
+    """Clear the daily trade count and log — called when the paper portfolio
+    is reset, so 'start fresh' genuinely starts fresh. Keeps the on/off switch."""
+    state = _blank()
+    state["enabled"] = load()["enabled"]
+    _log(state, "info", "Paper portfolio reset — autopilot's daily count cleared.")
+    save(state)
+    return state
+
+
 def set_enabled(on):
     state = load()
     state["enabled"] = bool(on)

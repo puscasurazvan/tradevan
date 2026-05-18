@@ -190,6 +190,7 @@ def api_refresh_watchlist():
 @app.post("/api/paper/reset")
 def api_reset():
     paper.reset()
+    autopilot.reset()  # a fresh portfolio gets a fresh daily count + log
     return jsonify({"ok": True, "message":
                     f"Reset to ${config.PAPER_START_BALANCE:.0f} virtual."})
 
