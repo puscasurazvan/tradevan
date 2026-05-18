@@ -6,6 +6,7 @@ It serves the built React app (webapp/dist) and a small /api/* surface.
 
 Run:  ./venv/bin/python webui/app.py   then open http://127.0.0.1:5000
 """
+import logging
 import sys
 import threading
 import time
@@ -27,6 +28,19 @@ if getattr(sys, "frozen", False):
     DIST = Path(sys._MEIPASS) / "dist"          # bundled inside the .exe
 else:
     DIST = Path(__file__).resolve().parent.parent / "webapp" / "dist"
+
+# Log to a file in the state dir (the frozen .exe has no console) and,
+# in dev, to stderr too — so swallowed background errors are recoverable.
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    handlers=[
+        logging.FileHandler(config.STATE_DIR / "tradevan.log", encoding="utf-8"),
+        logging.StreamHandler(),
+    ],
+)
+log = logging.getLogger("tradevan")
+
 app = Flask(__name__)
 
 # Hosts allowed to make state-changing calls — only the loopback interface
@@ -362,17 +376,27 @@ def _autopilot_loop():
         try:
             autopilot.tick(public_client())
         except Exception:
-            pass
+            log.exception("autopilot tick failed")
+
+
+_started = False
+_start_lock = threading.Lock()
 
 
 def start_background():
-    """Seed the watchlist if empty, then start the autopilot loop.
-    Called by both the dev server and the bundled desktop app."""
+    """Seed the watchlist if empty, then start the autopilot loop. Called by
+    both the dev server and the bundled desktop app — idempotent, so a second
+    call can't spin up a second loop (which would double the tick rate)."""
+    global _started
+    with _start_lock:
+        if _started:
+            return
+        _started = True
     try:
         if not copytrade.load_watchlist():
             copytrade.refresh_watchlist()
     except Exception:
-        pass
+        log.exception("could not seed the watchlist")
     threading.Thread(target=_autopilot_loop, daemon=True).start()
 
 
