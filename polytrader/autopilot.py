@@ -15,13 +15,19 @@ Kelly formula — instead the stake scales with the signal score, capped hard.
 It never touches real money — there is no real-money autopilot, by design.
 """
 import datetime
-import json
+import threading
 import time
 
 from . import config, opportunities, paper
+from .state import read_json, state_lock, write_json
 
 STATE_PATH = config.STATE_DIR / "autopilot.json"
 LOG_LIMIT = 60
+
+# Serialises autopilot cycles: the toggle endpoint fires a tick immediately
+# and the background loop fires one every ~120s — without this they could
+# run together and both place a trade, defeating the daily/cooldown caps.
+_TICK_LOCK = threading.Lock()
 
 # Tunable knobs — defaults are deliberately conservative. The UI can edit
 # these (see update_settings); they are stored per-install in the state file.
@@ -63,13 +69,9 @@ def load():
     """Load state, normalising it: a new day clears the daily counters, and
     any keys / settings missing from an older file are back-filled."""
     state = _blank()
-    if STATE_PATH.exists():
-        try:
-            saved = json.loads(STATE_PATH.read_text())
-            if isinstance(saved, dict):
-                state.update(saved)
-        except (json.JSONDecodeError, OSError):
-            state = _blank()
+    saved = read_json(STATE_PATH, None)
+    if isinstance(saved, dict):
+        state.update(saved)
     # back-fill any setting added in a newer version
     settings = dict(DEFAULTS)
     settings.update(state.get("settings") or {})
@@ -82,8 +84,7 @@ def load():
 
 
 def save(state):
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STATE_PATH.write_text(json.dumps(state, indent=2))
+    write_json(STATE_PATH, state)
 
 
 def _log(state, kind, message):
@@ -113,8 +114,6 @@ def get_settings():
 
 def update_settings(patch):
     """Merge a partial settings dict in, clamped to sane ranges."""
-    state = load()
-    s = state["settings"]
     limits = {
         "max_trades_per_day": (1, 50), "cooldown_minutes": (0, 1440),
         "max_open_positions": (1, 100), "stake_pct": (0.005, 0.25),
@@ -122,14 +121,17 @@ def update_settings(patch):
         "cash_reserve_pct": (0.0, 0.9), "min_price": (0.0, 0.5),
         "max_price": (0.5, 1.0), "drawdown_stop_pct": (0.1, 0.9),
     }
-    for key, (lo, hi) in limits.items():
-        if key in (patch or {}):
-            try:
-                s[key] = max(lo, min(hi, float(patch[key])))
-            except (TypeError, ValueError):
-                pass
-    _log(state, "info", "Autopilot settings updated.")
-    save(state)
+    with state_lock():
+        state = load()
+        s = state["settings"]
+        for key, (lo, hi) in limits.items():
+            if key in (patch or {}):
+                try:
+                    s[key] = max(lo, min(hi, float(patch[key])))
+                except (TypeError, ValueError):
+                    pass
+        _log(state, "info", "Autopilot settings updated.")
+        save(state)
     return state
 
 
@@ -192,27 +194,39 @@ def reset():
     """Clear the daily counters, peak, log and skip-list — called when the
     paper portfolio is reset, so 'start fresh' genuinely starts fresh.
     Keeps the on/off switch and the user's settings."""
-    prev = load()
-    state = _blank()
-    state["enabled"] = prev["enabled"]
-    state["settings"] = prev["settings"]
-    _log(state, "info", "Paper portfolio reset — autopilot's daily count cleared.")
-    save(state)
+    with state_lock():
+        prev = load()
+        state = _blank()
+        state["enabled"] = prev["enabled"]
+        state["settings"] = prev["settings"]
+        _log(state, "info", "Paper portfolio reset — autopilot's daily count cleared.")
+        save(state)
     return state
 
 
 def set_enabled(on):
-    state = load()
-    state["enabled"] = bool(on)
-    _log(state, "info", "Autopilot switched ON — watching for Strong picks."
-         if on else "Autopilot switched OFF.")
-    save(state)
+    with state_lock():
+        state = load()
+        state["enabled"] = bool(on)
+        _log(state, "info", "Autopilot switched ON — watching for Strong picks."
+             if on else "Autopilot switched OFF.")
+        save(state)
     return state
 
 
 def tick(client):
     """One autopilot cycle. Places at most one paper trade. Returns True if it
-    did. Always refreshes the skip-list and equity tracking for the UI."""
+    did. Serialised by _TICK_LOCK so two cycles can never overlap."""
+    if not _TICK_LOCK.acquire(blocking=False):
+        return False  # a cycle is already running — skip this one
+    try:
+        return _run_tick(client)
+    finally:
+        _TICK_LOCK.release()
+
+
+def _run_tick(client):
+    """The cycle body — always entered through tick() under _TICK_LOCK."""
     state = load()
     s = state["settings"]
     state["last_tick"] = int(time.time())

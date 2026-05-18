@@ -3,11 +3,10 @@
 Watches the wallets in watchlist.json and, on each scan, returns the trades
 they have made that we have not proposed before.
 """
-import json
 import time
-from pathlib import Path
 
 from . import config, data_api
+from .state import read_json, state_lock, write_json
 
 WATCHLIST_PATH = config.STATE_DIR / "watchlist.json"
 STATE_PATH = config.STATE_DIR / "copy_state.json"
@@ -19,30 +18,21 @@ SEEN_LIMIT = 800  # per-wallet cap on remembered trade keys
 # --------------------------------------------------------------------------
 
 def load_watchlist():
-    if not WATCHLIST_PATH.exists():
-        return []
-    try:
-        return json.loads(WATCHLIST_PATH.read_text()).get("wallets", [])
-    except (json.JSONDecodeError, OSError):
-        return []
+    data = read_json(WATCHLIST_PATH, {})
+    return data.get("wallets", []) if isinstance(data, dict) else []
 
 
 def save_watchlist(wallets):
-    WATCHLIST_PATH.write_text(json.dumps({"wallets": wallets}, indent=2))
+    write_json(WATCHLIST_PATH, {"wallets": wallets})
 
 
 def _load_state():
-    if not STATE_PATH.exists():
-        return {"wallets": {}}
-    try:
-        return json.loads(STATE_PATH.read_text())
-    except (json.JSONDecodeError, OSError):
-        return {"wallets": {}}
+    data = read_json(STATE_PATH, None)
+    return data if isinstance(data, dict) else {"wallets": {}}
 
 
 def _save_state(state):
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STATE_PATH.write_text(json.dumps(state, indent=2))
+    write_json(STATE_PATH, state)
 
 
 # --------------------------------------------------------------------------
@@ -138,10 +128,11 @@ def detect_new(scan_limit=40):
 
 def mark_seen(wallet_addr, key):
     """Record that a trade has been decided on, so it is not proposed again."""
-    state = _load_state()
-    wstate = state["wallets"].setdefault(wallet_addr, {"seen": []})
-    seen = wstate.get("seen", [])
-    if key not in seen:
-        seen.append(key)
-    wstate["seen"] = seen[-SEEN_LIMIT:]
-    _save_state(state)
+    with state_lock():
+        state = _load_state()
+        wstate = state["wallets"].setdefault(wallet_addr, {"seen": []})
+        seen = wstate.get("seen", [])
+        if key not in seen:
+            seen.append(key)
+        wstate["seen"] = seen[-SEEN_LIMIT:]
+        _save_state(state)

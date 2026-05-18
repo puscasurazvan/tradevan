@@ -5,14 +5,15 @@ the live best bid, so the bid/ask spread costs you exactly what it would for
 real. Open positions are marked to the live midpoint (and to the actual
 resolved outcome once a market closes), so your P&L tracks Polymarket.
 """
-import json
 import time
-from pathlib import Path
 
-from . import config
+from . import config, state
 from .format import best_bid_ask
 
 STATE_PATH = config.STATE_DIR / "paper_portfolio.json"
+
+# Re-exported so callers can wrap a whole load → mutate → save in the lock.
+state_lock = state.state_lock
 
 
 class PaperError(Exception):
@@ -26,17 +27,11 @@ def _blank():
 
 
 def load():
-    if not STATE_PATH.exists():
-        return _blank()
-    try:
-        return json.loads(STATE_PATH.read_text())
-    except (json.JSONDecodeError, OSError):
-        return _blank()
+    return state.read_json(STATE_PATH, _blank())
 
 
 def save(portfolio):
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STATE_PATH.write_text(json.dumps(portfolio, indent=2))
+    state.write_json(STATE_PATH, portfolio)
 
 
 def reset():
@@ -132,50 +127,55 @@ def _record_sell(portfolio, token_id, shares, price):
 
 def simulate_market_buy(client, token_id, usdc, meta):
     """Spend `usdc` of virtual cash buying a token at the live ask."""
-    price = fill_price(client, token_id, "buy")
+    price = fill_price(client, token_id, "buy")  # network — outside the lock
     if not price:
         raise PaperError("no live price for this market")
-    portfolio = load()
-    if usdc > portfolio["cash"] + 1e-9:
-        raise PaperError(f"insufficient paper cash "
-                         f"(have {portfolio['cash']:.2f}, need {usdc:.2f})")
-    shares = usdc / price
-    _record_buy(portfolio, token_id, shares, price, meta)
-    save(portfolio)
+    # hold the lock across the whole load → mutate → save so a concurrent
+    # trade or autopilot tick can't lose this update
+    with state_lock():
+        portfolio = load()
+        if usdc > portfolio["cash"] + 1e-9:
+            raise PaperError(f"insufficient paper cash "
+                             f"(have {portfolio['cash']:.2f}, need {usdc:.2f})")
+        shares = usdc / price
+        _record_buy(portfolio, token_id, shares, price, meta)
+        save(portfolio)
     return {"shares": shares, "price": price, "usdc": usdc}
 
 
 def simulate_market_sell(client, token_id, shares, meta=None):
     """Sell `shares` of a held token at the live bid."""
-    price = fill_price(client, token_id, "sell")
+    price = fill_price(client, token_id, "sell")  # network — outside the lock
     if not price:
         raise PaperError("no live price for this market")
-    portfolio = load()
-    pos = portfolio["positions"].get(token_id)
-    if not pos:
-        raise PaperError("no paper position to sell")
-    shares = min(shares, pos["shares"])
-    _record_sell(portfolio, token_id, shares, price)
-    save(portfolio)
+    with state_lock():
+        portfolio = load()
+        pos = portfolio["positions"].get(token_id)
+        if not pos:
+            raise PaperError("no paper position to sell")
+        shares = min(shares, pos["shares"])
+        _record_sell(portfolio, token_id, shares, price)
+        save(portfolio)
     return {"shares": shares, "price": price, "proceeds": shares * price}
 
 
 def simulate_limit(client, token_id, side, price, size, meta):
     """Simulate a limit order — for learning, treated as filled at the limit price."""
-    portfolio = load()
-    if side == "buy":
-        cost = price * size
-        if cost > portfolio["cash"] + 1e-9:
-            raise PaperError(f"insufficient paper cash "
-                             f"(have {portfolio['cash']:.2f}, need {cost:.2f})")
-        _record_buy(portfolio, token_id, size, price, meta)
-    else:
-        pos = portfolio["positions"].get(token_id)
-        if not pos:
-            raise PaperError("no paper position to sell")
-        size = min(size, pos["shares"])
-        _record_sell(portfolio, token_id, size, price)
-    save(portfolio)
+    with state_lock():
+        portfolio = load()
+        if side == "buy":
+            cost = price * size
+            if cost > portfolio["cash"] + 1e-9:
+                raise PaperError(f"insufficient paper cash "
+                                 f"(have {portfolio['cash']:.2f}, need {cost:.2f})")
+            _record_buy(portfolio, token_id, size, price, meta)
+        else:
+            pos = portfolio["positions"].get(token_id)
+            if not pos:
+                raise PaperError("no paper position to sell")
+            size = min(size, pos["shares"])
+            _record_sell(portfolio, token_id, size, price)
+        save(portfolio)
     return {"shares": size, "price": price}
 
 
@@ -195,14 +195,14 @@ def overview(client):
     rows = []
     positions_value = 0.0
     max_payout = 0.0  # portfolio value if EVERY position resolves in your favour
-    dirty = False     # set if we cache a freshly-fetched resolution date
+    discovered = {}   # token_id -> resolution date freshly fetched this pass
     for token_id, pos in portfolio["positions"].items():
         cur = mark_price(client, token_id, pos.get("condition_id"), pos["avg_price"])
         # cache the market's resolution date once — powers the cash-return view
         if "end_date" not in pos and pos.get("condition_id"):
             try:
                 pos["end_date"] = client.get_market(pos["condition_id"]).get("end_date_iso")
-                dirty = True
+                discovered[token_id] = pos["end_date"]
             except Exception:
                 pass
         shares = pos["shares"]
@@ -229,8 +229,16 @@ def overview(client):
             "pnl_if_lose": -cost,
         })
     rows.sort(key=lambda r: r["value"], reverse=True)
-    if dirty:
-        save(portfolio)
+    # persist any freshly-discovered resolution dates — re-load fresh under the
+    # lock and merge only those, so a trade placed meanwhile isn't clobbered
+    if discovered:
+        with state_lock():
+            fresh = load()
+            for tid, end_date in discovered.items():
+                fp = fresh["positions"].get(tid)
+                if fp is not None and "end_date" not in fp:
+                    fp["end_date"] = end_date
+            save(fresh)
     cash = portfolio["cash"]
     total = cash + positions_value
     start = portfolio["starting_balance"]
@@ -256,10 +264,11 @@ def overview(client):
 
 def record_equity(total_value):
     """Append a point to the equity curve (throttled to ~15s) for the live chart."""
-    portfolio = load()
-    hist = portfolio.get("equity_history", [])
-    now = int(time.time())
-    if not hist or now - hist[-1]["ts"] >= 15:
-        hist.append({"ts": now, "value": round(total_value, 2)})
-        portfolio["equity_history"] = hist[-300:]
-        save(portfolio)
+    with state_lock():
+        portfolio = load()
+        hist = portfolio.get("equity_history", [])
+        now = int(time.time())
+        if not hist or now - hist[-1]["ts"] >= 15:
+            hist.append({"ts": now, "value": round(total_value, 2)})
+            portfolio["equity_history"] = hist[-300:]
+            save(portfolio)
