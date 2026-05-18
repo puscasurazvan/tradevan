@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import { Button } from './ui'
 import { Icon } from './icons'
-import { useToast } from './Toast'
+import { useToast } from './toast-context'
 
 interface UpdateBannerProps {
   version: string

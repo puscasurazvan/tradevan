@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { api } from '../api'
-import { useAppState } from '../state'
+import { useAppState } from '../state-context'
 import { Card, Button, SectionHead } from './ui'
-import { useToast } from './Toast'
+import { useToast } from './toast-context'
 
 // The wallets you mirror — list + a refresh-from-leaderboard action.
 export default function CopiedTraders() {

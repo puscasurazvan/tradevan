@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useAppState } from '../state'
+import { useAppState } from '../state-context'
 import type { Position } from '../types'
 import { usd, signedUsd, pct, prob, timeAgo } from '../lib/format'
 import {

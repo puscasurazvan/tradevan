@@ -28,7 +28,13 @@ export function Donut({ segments, size = 156, thickness = 18, children }: DonutP
   const total = segments.reduce((s, x) => s + Math.max(0, x.value), 0) || 1
   const r = (size - thickness) / 2
   const circ = 2 * Math.PI * r
-  let offset = 0
+  // Precompute each segment's length and its cumulative start offset
+  // immutably — no mutation during render.
+  const lengths = segments.map((s) => (Math.max(0, s.value) / total) * circ)
+  const offsets = lengths.reduce<number[]>((acc, _len, i) => {
+    acc.push(i === 0 ? 0 : acc[i - 1] + lengths[i - 1])
+    return acc
+  }, [])
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
@@ -37,19 +43,17 @@ export function Donut({ segments, size = 156, thickness = 18, children }: DonutP
           stroke="var(--color-surface-2)" strokeWidth={thickness}
         />
         {segments.map((s, i) => {
-          const len = (Math.max(0, s.value) / total) * circ
+          const len = lengths[i]
           // small gap between segments for crisp separation
           const gap = len > 4 ? 1.4 : 0
-          const el = (
+          return (
             <circle
               key={i} cx={size / 2} cy={size / 2} r={r} fill="none"
               stroke={s.color} strokeWidth={thickness} strokeLinecap="butt"
               strokeDasharray={`${Math.max(0, len - gap)} ${circ - len + gap}`}
-              strokeDashoffset={-offset}
+              strokeDashoffset={-offsets[i]}
             />
           )
-          offset += len
-          return el
         })}
       </svg>
       {children && (
@@ -144,6 +148,13 @@ export function EquityChart({ points, height = 200, baseline }: EquityChartProps
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null)
   const rangeRef = useRef<AutoRange>({ lo: 0, hi: 1 })
 
+  // latest data, readable from the create-once effect without making it a
+  // reactive dependency (a new poll must not tear the chart down)
+  const dataRef = useRef(data)
+  useEffect(() => {
+    dataRef.current = data
+  })
+
   // CREATE ONCE — chart, series, markers, ResizeObserver, crosshair.
   // Deps `[height]` only: a poll producing a new `points` array no longer
   // tears the chart down, so crosshair/zoom state survives refreshes.
@@ -186,7 +197,7 @@ export function EquityChart({ points, height = 200, baseline }: EquityChartProps
     chartRef.current = chart
 
     const series = chart.addSeries(BaselineSeries, {
-      baseValue: { type: 'price', price: data[0].value },
+      baseValue: { type: 'price', price: dataRef.current[0].value },
       topLineColor: CHART.up,
       topFillColor1: 'rgba(53,211,154,0.28)',
       topFillColor2: 'rgba(53,211,154,0.02)',
@@ -226,7 +237,7 @@ export function EquityChart({ points, height = 200, baseline }: EquityChartProps
       markersRef.current = null
     }
     // height drives the one-time build; data updates flow through the
-    // separate effect below. eslint-disable-next-line react-hooks/exhaustive-deps
+    // separate effect below (data is read via dataRef, not a dependency).
   }, [height, hasData])
 
   // UPDATE DATA — runs on every poll. Pushes new samples, refreshes the
@@ -430,7 +441,6 @@ export function CashReturnChart({ positions, cash, height = 200 }: CashReturnCha
       chartRef.current = null
       seriesRef.current = null
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [height, hasData])
 
   // UPDATE DATA — refresh the autoscale range, push samples, refit.

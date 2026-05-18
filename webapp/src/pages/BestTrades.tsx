@@ -1,12 +1,11 @@
-import { useState, useEffect, useCallback, useActionState } from 'react'
+import { useState, useActionState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api'
-import type { Factor, Opportunity, OpportunitiesResponse } from '../types'
-import type { ToastFn } from '../components/Toast'
+import { api, usePoll } from '../api'
+import type { Factor, Opportunity } from '../types'
 import { Payoff } from '../components/Payoff'
 import { Card, Button, OutcomeBadge, Loading, Empty, InfoNote } from '../components/ui'
 import { Icon } from '../components/icons'
-import { useToast } from '../components/Toast'
+import { useToast, type ToastFn } from '../components/toast-context'
 import { usd } from '../lib/format'
 
 const VERDICT: Record<string, { cls: string; icon: string }> = {
@@ -17,33 +16,19 @@ const VERDICT: Record<string, { cls: string; icon: string }> = {
 }
 
 export default function BestTrades() {
-  const [data, setData] = useState<OpportunitiesResponse | null>(null)
-  const [loading, setLoading] = useState(true)
   const [showWeak, setShowWeak] = useState(false)
   const toast = useToast()
 
-  const load = useCallback(
-    async (force: boolean) => {
-      try {
-        setData(await api.opportunities(force))
-      } catch (e) {
-        toast(e instanceof Error ? e.message : String(e), 'error')
-      } finally {
-        setLoading(false)
-      }
-    },
-    [toast],
+  // Auto-poll the (cached) scan every 2 minutes.
+  const { data, loading, refresh } = usePoll(
+    () => api.opportunities(false),
+    120000,
   )
-
-  useEffect(() => {
-    load(false)
-    const t = setInterval(() => load(false), 120000)
-    return () => clearInterval(t)
-  }, [load])
 
   // Re-scan as an action — `isPending` drives the button's disabled/label state.
   const [, rescan, scanning] = useActionState(async () => {
-    await load(true)
+    await api.opportunities(true)
+    await refresh()
   }, undefined)
 
   if (loading && !data) {
@@ -97,7 +82,7 @@ export default function BestTrades() {
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {visible.map((o) => (
-            <OppCard key={o.asset} o={o} toast={toast} refresh={() => load(false)} />
+            <OppCard key={o.asset} o={o} toast={toast} refresh={refresh} />
           ))}
         </div>
       )}

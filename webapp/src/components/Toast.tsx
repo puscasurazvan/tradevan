@@ -1,23 +1,12 @@
-import {
-  createContext,
-  useContext,
-  useState,
-  useCallback,
-  type ReactNode,
-} from 'react'
+import { useState, useCallback, type ReactNode } from 'react'
 import { Icon } from './icons'
-
-export type ToastKind = 'success' | 'error' | 'info'
-export type ToastFn = (message: string, kind?: ToastKind) => void
+import { ToastCtx, type ToastKind, type ToastFn } from './toast-context'
 
 interface ToastItem {
   id: string
   message: string
   kind: ToastKind
 }
-
-const ToastCtx = createContext<ToastFn>(() => {})
-export const useToast = (): ToastFn => useContext(ToastCtx)
 
 const KINDS: Record<ToastKind, { cls: string; icon: string }> = {
   success: { cls: 'border-up/40 bg-up/10 text-up', icon: 'check' },

@@ -5,6 +5,7 @@ import { StateProvider } from './state'
 import Layout from './components/Layout'
 import RouteError from './RouteError'
 import { Loading } from './components/ui'
+import { marketLoader, marketsLoader, settingsUpdateLoader } from './loaders'
 
 // Suspense fallback for lazily-loaded route chunks.
 const withSuspense = (node: ReactNode) => (
@@ -49,14 +50,14 @@ const router = createBrowserRouter([
         path: 'markets',
         lazy: async () => {
           const m = await import('./pages/Markets')
-          return { Component: m.default, loader: m.loader }
+          return { Component: m.default, loader: marketsLoader }
         },
       },
       {
         path: 'market/:id',
         lazy: async () => {
           const m = await import('./pages/MarketDetail')
-          return { Component: m.default, loader: m.loader }
+          return { Component: m.default, loader: marketLoader }
         },
       },
       {
@@ -70,7 +71,7 @@ const router = createBrowserRouter([
         path: 'settings',
         lazy: async () => {
           const m = await import('./pages/Settings')
-          return { Component: m.default, loader: m.loader }
+          return { Component: m.default, loader: settingsUpdateLoader }
         },
       },
     ],

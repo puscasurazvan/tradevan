@@ -1,24 +1,13 @@
 import { useState } from 'react'
-import {
-  Link,
-  useLoaderData,
-  useSearchParams,
-  type LoaderFunctionArgs,
-} from 'react-router-dom'
-import { api } from '../api'
+import { Link, useLoaderData, useSearchParams } from 'react-router-dom'
 import type { Market } from '../types'
+import type { marketsLoader } from '../loaders'
 import { Card, Button, Empty } from '../components/ui'
 import { Icon } from '../components/icons'
 import { prob, isYes } from '../lib/format'
 
-/** One-shot markets search. Re-runs whenever the `?q=` param changes. */
-export async function loader({ request }: LoaderFunctionArgs) {
-  const q = new URL(request.url).searchParams.get('q') ?? ''
-  return api.markets(q)
-}
-
 export default function Markets() {
-  const { markets } = useLoaderData() as Awaited<ReturnType<typeof loader>>
+  const { markets } = useLoaderData() as Awaited<ReturnType<typeof marketsLoader>>
   const [searchParams, setSearchParams] = useSearchParams()
   const query = searchParams.get('q') ?? ''
   const [input, setInput] = useState(query)

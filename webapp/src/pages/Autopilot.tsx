@@ -2,7 +2,7 @@ import { useActionState } from 'react'
 import { api, usePoll } from '../api'
 import { Card, Loading } from '../components/ui'
 import { Icon } from '../components/icons'
-import { useToast } from '../components/Toast'
+import { useToast } from '../components/toast-context'
 import { timeAgo } from '../lib/format'
 
 const KIND: Record<string, { color: string; bg: string; icon: string }> = {

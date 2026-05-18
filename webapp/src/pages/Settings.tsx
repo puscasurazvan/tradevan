@@ -1,15 +1,11 @@
 import { useState, useActionState } from 'react'
 import { useLoaderData, useRevalidator } from 'react-router-dom'
 import { api } from '../api'
+import type { settingsUpdateLoader } from '../loaders'
 import { Card, Button, SectionHead } from '../components/ui'
 import { Icon } from '../components/icons'
-import { useToast } from '../components/Toast'
+import { useToast } from '../components/toast-context'
 import ConfirmDialog from '../components/ConfirmDialog'
-
-/** One-shot update-check load for the /settings route. */
-export async function loader() {
-  return api.updateCheck()
-}
 
 export default function Settings() {
   return (
@@ -28,7 +24,7 @@ export default function Settings() {
 
 // --- About & updates ---------------------------------------------------
 function UpdatesCard() {
-  const info = useLoaderData() as Awaited<ReturnType<typeof loader>>
+  const info = useLoaderData() as Awaited<ReturnType<typeof settingsUpdateLoader>>
   const [token, setToken] = useState('')
   const toast = useToast()
   const revalidator = useRevalidator()

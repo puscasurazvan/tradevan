@@ -92,7 +92,9 @@ export function usePoll<T>(
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const fn = useRef(fetcher)
-  fn.current = fetcher
+  useEffect(() => {
+    fn.current = fetcher
+  })
   const controllerRef = useRef<AbortController | null>(null)
 
   const isAbortError = (e: unknown): boolean =>

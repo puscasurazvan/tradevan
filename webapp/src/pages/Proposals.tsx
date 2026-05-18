@@ -1,11 +1,10 @@
 import { useState, useActionState } from 'react'
 import { api, usePoll } from '../api'
 import type { Factor, Proposal, SellProposal } from '../types'
-import type { ToastFn } from '../components/Toast'
 import { Payoff } from '../components/Payoff'
 import { Card, Button, OutcomeBadge, Loading, Empty, InfoNote } from '../components/ui'
 import { Icon } from '../components/icons'
-import { useToast } from '../components/Toast'
+import { useToast, type ToastFn } from '../components/toast-context'
 import { usd } from '../lib/format'
 
 const VERDICT: Record<string, { cls: string; icon: string }> = {

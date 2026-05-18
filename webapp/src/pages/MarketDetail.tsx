@@ -1,28 +1,20 @@
 import { useState, useActionState } from 'react'
-import {
-  Link,
-  useLoaderData,
-  type LoaderFunctionArgs,
-} from 'react-router-dom'
+import { Link, useLoaderData } from 'react-router-dom'
 import { api } from '../api'
+import type { marketLoader } from '../loaders'
 import type { Token } from '../types'
 import { Payoff } from '../components/Payoff'
 import {
   Card, Button, OutcomeBadge, ProbBar, InfoNote,
 } from '../components/ui'
 import { Icon } from '../components/icons'
-import { useToast } from '../components/Toast'
+import { useToast } from '../components/toast-context'
 import { prob, usd, isYes } from '../lib/format'
 
 const QUICK = [2, 5, 10, 25]
 
-/** One-shot market load. Fetch errors propagate to the route errorElement. */
-export async function loader({ params }: LoaderFunctionArgs) {
-  return api.market(params.id ?? '')
-}
-
 export default function MarketDetail() {
-  const { market } = useLoaderData() as Awaited<ReturnType<typeof loader>>
+  const { market } = useLoaderData() as Awaited<ReturnType<typeof marketLoader>>
   const toast = useToast()
   const [pick, setPick] = useState<Token | null>(
     (market.tokens || [])[0] || null,

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { NavLink, Link, Outlet } from 'react-router-dom'
 import { api } from '../api'
-import { useAppState } from '../state'
+import { useAppState } from '../state-context'
 import { Icon } from './icons'
 import UpdateBanner from './UpdateBanner'
 import ErrorBoundary from './ErrorBoundary'
