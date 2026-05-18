@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""JSON API + static host for the Polymarket Paper Desk dashboard.
+
+PAPER ONLY. Never places a real order, never needs your private key.
+It serves the built React app (webapp/dist) and a small /api/* surface.
+
+Run:  ./venv/bin/python webui/app.py   then open http://127.0.0.1:5000
+"""
+import sys
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from flask import Flask, jsonify, request, send_from_directory
+
+from polytrader import (
+    autopilot, config, copytrade, dealscore, opportunities, orders, paper,
+)
+from polytrader.client import public_client
+from polytrader.format import best_bid_ask
+
+if getattr(sys, "frozen", False):
+    DIST = Path(sys._MEIPASS) / "dist"          # bundled inside the .exe
+else:
+    DIST = Path(__file__).resolve().parent.parent / "webapp" / "dist"
+app = Flask(__name__)
+
+
+def client():
+    """A read-only Polymarket client — no wallet, no auth."""
+    return public_client()
+
+
+def _err(message, code=400):
+    return jsonify({"ok": False, "message": str(message)}), code
+
+
+# === API =====================================================================
+
+@app.get("/api/state")
+def api_state():
+    """Everything the dashboard polls: portfolio, projections, watchlist."""
+    try:
+        view = paper.overview(client())
+        paper.record_equity(view["total"])
+        return jsonify({
+            "mode": config.mode_label(),
+            "copy_size": config.COPY_TRADE_USDC,
+            "start_balance": config.PAPER_START_BALANCE,
+            "portfolio": view,
+            "watchlist": copytrade.load_watchlist(),
+        })
+    except Exception as e:
+        return _err(f"could not load state: {e}", 500)
+
+
+@app.get("/api/proposals")
+def api_proposals():
+    """New copy-trade opportunities, each run through the decision engine."""
+    try:
+        proposals, baselined = copytrade.detect_new(scan_limit=40)
+        portfolio = paper.load()
+        held = {tid: pos["shares"] for tid, pos in portfolio["positions"].items()}
+        cash = portfolio["cash"]
+        profits = {w["address"]: w.get("profit", 0) for w in copytrade.load_watchlist()}
+        c = client()
+
+        # score the most recent buy proposals (cap the live-pricing work)
+        buys = [p for p in proposals if p["side"] == "buy"][-24:]
+        sells = [p for p in proposals if p["side"] == "sell"]
+
+        for p in buys:
+            current, spread = None, None
+            try:
+                book = c.get_order_book(p["asset"])
+                bid, ask = best_bid_ask(book)
+                current = ask if ask is not None else bid
+                if ask is not None and bid is not None:
+                    spread = round(ask - bid, 4)
+            except Exception:
+                pass
+            p.update(dealscore.evaluate(p, current, spread,
+                                        profits.get(p["wallet"]), cash))
+
+        order = {"Copy": 0, "Consider": 1, "Skip": 2}
+        buys.sort(key=lambda x: (order.get(x.get("verdict"), 3), -x.get("score", 0)))
+        for p in sells:
+            p["held"] = held.get(p["asset"], 0.0)
+
+        return jsonify({"proposals": buys, "sells": sells, "baselined": baselined})
+    except Exception as e:
+        return _err(f"scan failed: {e}", 500)
+
+
+@app.post("/api/decide")
+def api_decide():
+    """Approve or skip a copy-trade proposal."""
+    d = request.get_json(force=True, silent=True) or {}
+    action, wallet, key = d.get("action"), d.get("wallet"), d.get("key")
+    asset, side = d.get("asset"), d.get("side")
+    meta = {"title": d.get("title"), "outcome": d.get("outcome"),
+            "condition_id": d.get("condition_id")}
+    if action == "skip":
+        copytrade.mark_seen(wallet, key)
+        return jsonify({"ok": True, "message": "Skipped."})
+    try:
+        if side == "buy":
+            amount = float(d.get("amount") or config.COPY_TRADE_USDC)
+            r = paper.simulate_market_buy(client(), asset, amount, meta)
+            copytrade.mark_seen(wallet, key)
+            return jsonify({"ok": True, "message":
+                            f"Bought {r['shares']:.1f} shares at {r['price']:.0%}."})
+        held = paper.held_shares(asset)
+        if held <= 0:
+            copytrade.mark_seen(wallet, key)
+            return jsonify({"ok": True, "message": "You hold none of this — nothing to sell."})
+        r = paper.simulate_market_sell(client(), asset, held, meta)
+        copytrade.mark_seen(wallet, key)
+        return jsonify({"ok": True, "message":
+                        f"Sold {r['shares']:.1f} shares for ${r['proceeds']:.2f}."})
+    except paper.PaperError as e:
+        return _err(e, 400)
+    except Exception as e:
+        return _err(f"could not fill: {e}", 500)
+
+
+@app.get("/api/opportunities")
+def api_opportunities():
+    """Best trades — markets where the top traders are converging right now."""
+    try:
+        force = request.args.get("refresh") == "1"
+        portfolio = paper.load()
+        cash = portfolio["cash"]
+        positions = portfolio["positions"]
+        result = opportunities.scan(client(), force=force)
+        verdict_map = {"Strong": "Copy", "Decent": "Consider"}
+        for o in result["opportunities"]:
+            o["recommended_stake"] = dealscore.recommend_stake(
+                o["score"], verdict_map.get(o["verdict"], "Skip"), cash)
+            # has the user already taken this trade?
+            pos = positions.get(o["asset"])
+            o["held_shares"] = pos["shares"] if pos else 0.0
+            o["invested"] = (pos["shares"] * pos["avg_price"]) if pos else 0.0
+        return jsonify(result)
+    except Exception as e:
+        return _err(f"opportunity scan failed: {e}", 500)
+
+
+@app.post("/api/trade")
+def api_trade():
+    """Place a manual paper trade (from the market detail page)."""
+    d = request.get_json(force=True, silent=True) or {}
+    token, side = d.get("token_id"), d.get("side", "buy")
+    amount = float(d.get("amount") or 0)
+    meta = {"title": d.get("title"), "outcome": d.get("outcome"),
+            "condition_id": d.get("condition_id")}
+    if amount <= 0:
+        return _err("enter an amount greater than 0")
+    try:
+        if side == "buy":
+            r = paper.simulate_market_buy(client(), token, amount, meta)
+            return jsonify({"ok": True, "message":
+                            f"Bought {r['shares']:.1f} shares of '{meta['outcome']}' "
+                            f"at {r['price']:.0%}."})
+        r = paper.simulate_market_sell(client(), token, amount, meta)
+        return jsonify({"ok": True, "message":
+                        f"Sold {r['shares']:.1f} shares for ${r['proceeds']:.2f}."})
+    except paper.PaperError as e:
+        return _err(e, 400)
+    except Exception as e:
+        return _err(f"could not fill: {e}", 500)
+
+
+@app.post("/api/watchlist/refresh")
+def api_refresh_watchlist():
+    d = request.get_json(silent=True) or {}
+    try:
+        traders = copytrade.refresh_watchlist(
+            d.get("metric", "profit"), d.get("window", "30d"), int(d.get("top", 15)))
+        return jsonify({"ok": True, "count": len(traders),
+                        "message": f"Loaded {len(traders)} top traders."})
+    except Exception as e:
+        return _err(f"refresh failed: {e}", 500)
+
+
+@app.post("/api/paper/reset")
+def api_reset():
+    paper.reset()
+    return jsonify({"ok": True, "message":
+                    f"Reset to ${config.PAPER_START_BALANCE:.0f} virtual."})
+
+
+@app.get("/api/autopilot")
+def api_autopilot():
+    return jsonify(autopilot.status())
+
+
+@app.post("/api/autopilot/toggle")
+def api_autopilot_toggle():
+    d = request.get_json(silent=True) or {}
+    state = autopilot.set_enabled(bool(d.get("enabled")))
+    if state["enabled"]:
+        # run one cycle immediately so the user sees it act
+        threading.Thread(target=lambda: autopilot.tick(public_client()),
+                          daemon=True).start()
+    return jsonify({"ok": True, "enabled": state["enabled"]})
+
+
+@app.get("/api/markets")
+def api_markets():
+    query = (request.args.get("q") or "").strip().lower()
+    try:
+        resp = client().get_sampling_markets()
+        data = resp.get("data", []) if isinstance(resp, dict) else resp
+        out = []
+        for m in data:
+            if not m.get("active") or m.get("closed"):
+                continue
+            if query and query not in (m.get("question") or "").lower():
+                continue
+            out.append({
+                "question": m.get("question"),
+                "condition_id": m.get("condition_id"),
+                "neg_risk": m.get("neg_risk"),
+                "end_date": m.get("end_date_iso"),
+                "tokens": m.get("tokens", []),
+            })
+            if len(out) >= 48:
+                break
+        return jsonify({"markets": out})
+    except Exception as e:
+        return _err(f"could not load markets: {e}", 500)
+
+
+@app.get("/api/market/<condition_id>")
+def api_market(condition_id):
+    try:
+        m = client().get_market(condition_id)
+        return jsonify({"market": {
+            "question": m.get("question"),
+            "condition_id": condition_id,
+            "description": m.get("description"),
+            "neg_risk": m.get("neg_risk"),
+            "closed": m.get("closed"),
+            "accepting_orders": m.get("accepting_orders"),
+            "end_date": m.get("end_date_iso"),
+            "tokens": m.get("tokens", []),
+        }})
+    except Exception as e:
+        return _err(f"could not load market: {e}", 500)
+
+
+# === static SPA ==============================================================
+
+@app.get("/")
+def index():
+    if not (DIST / "index.html").exists():
+        return ("<h1>Build the app first</h1><p>Run: "
+                "<code>cd webapp &amp;&amp; npm run build</code></p>", 200)
+    return send_from_directory(DIST, "index.html")
+
+
+@app.get("/<path:path>")
+def static_or_spa(path):
+    candidate = DIST / path
+    if candidate.is_file():
+        return send_from_directory(DIST, path)
+    return send_from_directory(DIST, "index.html")  # client-side routing
+
+
+def _autopilot_loop():
+    """Background loop — runs an autopilot cycle every couple of minutes."""
+    while True:
+        time.sleep(120)
+        try:
+            autopilot.tick(public_client())
+        except Exception:
+            pass
+
+
+def start_background():
+    """Seed the watchlist if empty, then start the autopilot loop.
+    Called by both the dev server and the bundled desktop app."""
+    try:
+        if not copytrade.load_watchlist():
+            copytrade.refresh_watchlist()
+    except Exception:
+        pass
+    threading.Thread(target=_autopilot_loop, daemon=True).start()
+
+
+if __name__ == "__main__":
+    print("\n  TradeVan — open http://127.0.0.1:5000   (Ctrl+C to stop)\n")
+    start_background()
+    app.run(host="127.0.0.1", port=5000, debug=False)

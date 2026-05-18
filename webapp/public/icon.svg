@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#0b1120"/>
+  <rect x="40" y="40" width="432" height="432" rx="100" fill="#131c31" stroke="#2a3650" stroke-width="3"/>
+
+  <!-- van body: tall cargo box + lower cabin at the front -->
+  <path d="M84 172 H300 L368 248 H432 V360 H84 Z"
+        fill="#f2a93b" stroke="#f2a93b" stroke-width="14" stroke-linejoin="round"/>
+
+  <!-- cabin window -->
+  <path d="M312 250 L362 250 L344 214 L312 214 Z" fill="#131c31"/>
+
+  <!-- trading line climbing across the cargo panel -->
+  <path d="M116 322 L172 256 L214 296 L286 206"
+        fill="none" stroke="#0b1120" stroke-width="26"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- up arrowhead -->
+  <path d="M244 206 H286 V248"
+        fill="none" stroke="#0b1120" stroke-width="26"
+        stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- wheels -->
+  <circle cx="172" cy="362" r="54" fill="#0b1120"/>
+  <circle cx="172" cy="362" r="22" fill="#f2a93b"/>
+  <circle cx="356" cy="362" r="54" fill="#0b1120"/>
+  <circle cx="356" cy="362" r="22" fill="#f2a93b"/>
+</svg>

@@ -1,0 +1,90 @@
+import { NavLink, Link } from 'react-router-dom'
+import { Icon } from './icons.jsx'
+
+const NAV = [
+  { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
+  { to: '/best', label: 'Best Trades', icon: 'target' },
+  { to: '/copy', label: 'Copy Trades', icon: 'copy' },
+  { to: '/autopilot', label: 'Autopilot', icon: 'spark' },
+  { to: '/markets', label: 'Markets', icon: 'markets' },
+  { to: '/learn', label: 'Learn', icon: 'book' },
+]
+
+function Logo() {
+  return (
+    <svg width="38" height="38" viewBox="0 0 512 512" aria-hidden="true">
+      <rect width="512" height="512" rx="118" fill="#131c31" />
+      <path d="M84 172 H300 L368 248 H432 V360 H84 Z" fill="#f2a93b"
+        stroke="#f2a93b" strokeWidth="14" strokeLinejoin="round" />
+      <path d="M312 250 L362 250 L344 214 L312 214 Z" fill="#131c31" />
+      <path d="M116 322 L172 256 L214 296 L286 206" fill="none" stroke="#0b1120"
+        strokeWidth="26" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M244 206 H286 V248" fill="none" stroke="#0b1120"
+        strokeWidth="26" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="172" cy="362" r="54" fill="#0b1120" />
+      <circle cx="172" cy="362" r="22" fill="#f2a93b" />
+      <circle cx="356" cy="362" r="54" fill="#0b1120" />
+      <circle cx="356" cy="362" r="22" fill="#f2a93b" />
+    </svg>
+  )
+}
+
+export default function Layout({ children }) {
+  return (
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-40 border-b border-border bg-bg/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-5 px-5">
+          <Link to="/" className="flex items-center gap-2.5">
+            <Logo />
+            <div className="leading-none">
+              <div className="font-display text-[15px] font-extrabold text-ink">
+                TradeVan
+              </div>
+              <div className="text-[10px] uppercase tracking-[0.22em] text-ink-faint">
+                paper trading
+              </div>
+            </div>
+          </Link>
+
+          <nav className="ml-3 flex items-center gap-1">
+            {NAV.map((n) => (
+              <NavLink
+                key={n.to}
+                to={n.to}
+                end={n.end}
+                className={({ isActive }) =>
+                  `flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition ${
+                    isActive
+                      ? 'bg-surface-2 text-ink'
+                      : 'text-ink-dim hover:text-ink hover:bg-surface/60'
+                  }`
+                }
+              >
+                <Icon name={n.icon} size={16} />
+                <span className="hidden sm:inline">{n.label}</span>
+              </NavLink>
+            ))}
+          </nav>
+
+          <span
+            className="ml-auto flex items-center gap-1.5 rounded-lg border border-up/30
+              bg-up/10 px-2.5 py-1.5 text-[11px] font-semibold tracking-wide text-up"
+          >
+            <span
+              className="h-1.5 w-1.5 rounded-full bg-up"
+              style={{ animation: 'pulse-dot 2.4s ease-in-out infinite' }}
+            />
+            PAPER MODE
+          </span>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-5 py-7">{children}</main>
+
+      <footer className="mx-auto max-w-6xl px-5 pb-10 pt-2 text-center text-xs text-ink-faint">
+        Virtual money · live Polymarket prices · no wallet, no risk.
+        Real-money trading stays on the command-line tools.
+      </footer>
+    </div>
+  )
+}

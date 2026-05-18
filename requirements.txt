@@ -1,0 +1,7 @@
+# CLOB V2 client (the old "py-clob-client" is archived and its orders are rejected)
+py-clob-client-v2
+python-dotenv
+# Local web dashboard
+flask
+# Native desktop window for the bundled .exe
+pywebview
