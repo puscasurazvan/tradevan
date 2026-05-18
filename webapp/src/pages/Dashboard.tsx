@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, usePoll } from '../api.js'
-import { usd, signedUsd, pct, prob, timeAgo } from '../lib/format.js'
+import { useAppState } from '../state'
+import type { Position } from '../types'
+import { usd, signedUsd, pct, prob, timeAgo } from '../lib/format'
 import {
   Card, Stat, Button, OutcomeBadge, Loading, Empty, SectionHead, InfoNote,
-} from '../components/ui.jsx'
-import { Icon } from '../components/icons.jsx'
-import { Donut, EquityChart, CashReturnChart, ScenarioBar } from '../components/charts.jsx'
-import CopiedTraders from '../components/CopiedTraders.jsx'
+} from '../components/ui'
+import { Icon } from '../components/icons'
+import { Donut, EquityChart, CashReturnChart, ScenarioBar } from '../components/charts'
+import CopiedTraders from '../components/CopiedTraders'
 
 export default function Dashboard() {
-  const { data, loading, refresh } = usePoll(api.state, 8000)
-  const [chartMode, setChartMode] = useState('equity')
+  const { data, loading, refresh } = useAppState()
+  const [chartMode, setChartMode] = useState<'equity' | 'cash'>('equity')
 
   if (loading && !data) return <Loading label="Loading your portfolio…" />
   if (!data) {
@@ -101,10 +102,10 @@ export default function Dashboard() {
           <div className="mt-5">
             <div className="mb-2 flex justify-end">
               <div className="inline-flex rounded-lg border border-border p-0.5">
-                {[
+                {([
                   ['equity', 'Equity'],
                   ['cash', 'Cash returns'],
-                ].map(([mode, label]) => (
+                ] as const).map(([mode, label]) => (
                   <button
                     key={mode}
                     onClick={() => setChartMode(mode)}
@@ -235,7 +236,7 @@ export default function Dashboard() {
           {p.trades.length ? (
             <ul className="divide-y divide-border/70">
               {p.trades.map((t, i) => (
-                <li key={i} className="flex items-center gap-3 py-2.5">
+                <li key={`${t.ts}-${t.token_id}-${i}`} className="flex items-center gap-3 py-2.5">
                   <span
                     className={`rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wide
                       ${t.side === 'BUY' ? 'bg-up/15 text-up' : 'bg-down/15 text-down'}`}
@@ -278,13 +279,26 @@ export default function Dashboard() {
   )
 }
 
-function PositionRow({ pos }) {
+function PositionRow({ pos }: { pos: Position }) {
   const navigate = useNavigate()
   const up = pos.pnl >= 0
   const clickable = Boolean(pos.condition_id)
+  const go = () => navigate(`/market/${pos.condition_id}`)
   return (
     <tr
-      onClick={() => clickable && navigate(`/market/${pos.condition_id}`)}
+      onClick={clickable ? go : undefined}
+      onKeyDown={
+        clickable
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                if (e.key === ' ') e.preventDefault()
+                go()
+              }
+            }
+          : undefined
+      }
+      tabIndex={clickable ? 0 : undefined}
+      role={clickable ? 'link' : undefined}
       className={`border-t border-border/70 transition hover:bg-surface-2/50
         ${clickable ? 'cursor-pointer' : ''}`}
     >
@@ -311,7 +325,13 @@ function PositionRow({ pos }) {
   )
 }
 
-function LegendRow({ color, label, value }) {
+interface LegendRowProps {
+  color: string
+  label: string
+  value: string
+}
+
+function LegendRow({ color, label, value }: LegendRowProps) {
   return (
     <div className="flex items-center justify-between">
       <span className="flex items-center gap-2 text-ink-dim">

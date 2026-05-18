@@ -1,9 +1,15 @@
-import { useState, useEffect, useCallback } from 'react'
-import { api } from '../api.js'
-import { Card, Button, SectionHead } from '../components/ui.jsx'
-import { Icon } from '../components/icons.jsx'
-import { useToast } from '../components/Toast.jsx'
-import ConfirmDialog from '../components/ConfirmDialog.jsx'
+import { useState, useActionState } from 'react'
+import { useLoaderData, useRevalidator } from 'react-router-dom'
+import { api } from '../api'
+import { Card, Button, SectionHead } from '../components/ui'
+import { Icon } from '../components/icons'
+import { useToast } from '../components/Toast'
+import ConfirmDialog from '../components/ConfirmDialog'
+
+/** One-shot update-check load for the /settings route. */
+export async function loader() {
+  return api.updateCheck()
+}
 
 export default function Settings() {
   return (
@@ -22,46 +28,37 @@ export default function Settings() {
 
 // --- About & updates ---------------------------------------------------
 function UpdatesCard() {
-  const [info, setInfo] = useState(null)
+  const info = useLoaderData() as Awaited<ReturnType<typeof loader>>
   const [token, setToken] = useState('')
-  const [busy, setBusy] = useState('')
   const toast = useToast()
+  const revalidator = useRevalidator()
 
-  const refresh = useCallback(async () => {
-    try {
-      setInfo(await api.updateCheck())
-    } catch (e) {
-      toast(e.message, 'error')
-    }
-  }, [toast])
-
-  useEffect(() => {
-    refresh()
-  }, [refresh])
-
-  async function saveToken() {
-    setBusy('token')
+  // Save-token flow as an action — `savingToken` is the action's pending state.
+  const [, saveToken, savingToken] = useActionState(async () => {
     try {
       const r = await api.setUpdateToken(token.trim())
-      setInfo(r)
       toast(r.has_token ? 'Token saved — checking…' : 'Token cleared.', 'success')
+      // re-run the route loader so the card reflects the new token state
+      revalidator.revalidate()
     } catch (e) {
-      toast(e.message, 'error')
-    } finally {
-      setBusy('')
+      toast(e instanceof Error ? e.message : String(e), 'error')
     }
-  }
+  }, undefined)
 
-  async function runUpdate() {
-    setBusy('update')
+  // Run-update flow as an action. On success the app restarts, so the button
+  // stays in the "Updating — restarting…" state — the action's returned flag
+  // keeps it stuck on; an error resets it back.
+  const [updateStarted, runUpdate, runningUpdate] = useActionState(async () => {
     try {
       const r = await api.runUpdate()
       toast(r.message, 'success')
+      return true
     } catch (e) {
-      toast(e.message, 'error')
-      setBusy('')
+      toast(e instanceof Error ? e.message : String(e), 'error')
+      return false
     }
-  }
+  }, false)
+  const updating = runningUpdate || updateStarted
 
   return (
     <Card className="p-5">
@@ -84,7 +81,7 @@ function UpdatesCard() {
           </div>
 
           {!info.has_token ? (
-            <div>
+            <form action={saveToken}>
               <p className="mb-2 text-[13px] leading-relaxed text-ink-dim">
                 Paste a GitHub token to enable update checks — fine-grained,
                 read-only, scoped to this repo. It's stored only on this machine,
@@ -99,12 +96,12 @@ function UpdatesCard() {
                   px-3 py-2 text-sm text-ink focus:border-gold focus:outline-none"
               />
               <Button
-                disabled={busy === 'token' || !token.trim()}
-                onClick={saveToken}
+                type="submit"
+                disabled={savingToken || !token.trim()}
               >
-                {busy === 'token' ? 'Saving…' : 'Save token & check'}
+                {savingToken ? 'Saving…' : 'Save token & check'}
               </Button>
-            </div>
+            </form>
           ) : info.error ? (
             <p className="text-sm text-down">
               Couldn't check for updates: {info.error}
@@ -116,13 +113,15 @@ function UpdatesCard() {
                 {info.latest_label} is available.
               </div>
               {info.frozen ? (
-                <Button
-                  icon="download"
-                  disabled={busy === 'update'}
-                  onClick={runUpdate}
-                >
-                  {busy === 'update' ? 'Updating — restarting…' : 'Update now'}
-                </Button>
+                <form action={runUpdate}>
+                  <Button
+                    type="submit"
+                    icon="download"
+                    disabled={updating}
+                  >
+                    {updating ? 'Updating — restarting…' : 'Update now'}
+                  </Button>
+                </form>
               ) : (
                 <p className="text-xs text-ink-faint">
                   Self-update runs in the installed app only. In dev, rebuild manually.
@@ -144,20 +143,18 @@ function UpdatesCard() {
 // --- Paper portfolio ---------------------------------------------------
 function PaperCard() {
   const [confirm, setConfirm] = useState(false)
-  const [busy, setBusy] = useState(false)
   const toast = useToast()
 
-  async function reset() {
-    setBusy(true)
+  // Reset flow as an action — fired by ConfirmDialog's onConfirm; `resetting`
+  // is the action's pending state.
+  const [, reset, resetting] = useActionState(async () => {
     try {
       const r = await api.resetPaper()
       toast(r?.message || 'Paper portfolio reset.', 'success')
     } catch (e) {
-      toast(e.message, 'error')
-    } finally {
-      setBusy(false)
+      toast(e instanceof Error ? e.message : String(e), 'error')
     }
-  }
+  }, undefined)
 
   return (
     <Card className="p-5">
@@ -169,7 +166,7 @@ function PaperCard() {
       <Button
         variant="danger"
         size="sm"
-        disabled={busy}
+        disabled={resetting}
         onClick={() => setConfirm(true)}
       >
         Reset paper money

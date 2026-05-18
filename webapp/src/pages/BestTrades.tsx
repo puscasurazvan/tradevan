@@ -1,13 +1,15 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useActionState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api.js'
-import { Payoff } from '../components/Payoff.jsx'
-import { Card, Button, OutcomeBadge, Loading, Empty, InfoNote } from '../components/ui.jsx'
-import { Icon } from '../components/icons.jsx'
-import { useToast } from '../components/Toast.jsx'
-import { usd } from '../lib/format.js'
+import { api } from '../api'
+import type { Factor, Opportunity, OpportunitiesResponse } from '../types'
+import type { ToastFn } from '../components/Toast'
+import { Payoff } from '../components/Payoff'
+import { Card, Button, OutcomeBadge, Loading, Empty, InfoNote } from '../components/ui'
+import { Icon } from '../components/icons'
+import { useToast } from '../components/Toast'
+import { usd } from '../lib/format'
 
-const VERDICT = {
+const VERDICT: Record<string, { cls: string; icon: string }> = {
   Strong: { cls: 'border-up/35 bg-up/15 text-up', icon: 'check' },
   Decent: { cls: 'border-gold/35 bg-gold/15 text-gold', icon: 'info' },
   Weak: { cls: 'border-border bg-surface-2 text-ink-faint', icon: 'x' },
@@ -15,22 +17,19 @@ const VERDICT = {
 }
 
 export default function BestTrades() {
-  const [data, setData] = useState(null)
+  const [data, setData] = useState<OpportunitiesResponse | null>(null)
   const [loading, setLoading] = useState(true)
-  const [scanning, setScanning] = useState(false)
   const [showWeak, setShowWeak] = useState(false)
   const toast = useToast()
 
   const load = useCallback(
-    async (force) => {
-      if (force) setScanning(true)
+    async (force: boolean) => {
       try {
         setData(await api.opportunities(force))
       } catch (e) {
-        toast(e.message, 'error')
+        toast(e instanceof Error ? e.message : String(e), 'error')
       } finally {
         setLoading(false)
-        setScanning(false)
       }
     },
     [toast],
@@ -41,6 +40,11 @@ export default function BestTrades() {
     const t = setInterval(() => load(false), 120000)
     return () => clearInterval(t)
   }, [load])
+
+  // Re-scan as an action — `isPending` drives the button's disabled/label state.
+  const [, rescan, scanning] = useActionState(async () => {
+    await load(true)
+  }, undefined)
 
   if (loading && !data) {
     return <Loading label="Scanning the top traders for converging trades…" />
@@ -61,15 +65,17 @@ export default function BestTrades() {
             Markets where the most successful Polymarket traders are converging right now.
           </p>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon="refresh"
-          disabled={scanning}
-          onClick={() => load(true)}
-        >
-          {scanning ? 'Scanning…' : 'Re-scan'}
-        </Button>
+        <form action={rescan}>
+          <Button
+            type="submit"
+            variant="ghost"
+            size="sm"
+            icon="refresh"
+            disabled={scanning}
+          >
+            {scanning ? 'Scanning…' : 'Re-scan'}
+          </Button>
+        </form>
       </div>
 
       <InfoNote>
@@ -108,15 +114,21 @@ export default function BestTrades() {
   )
 }
 
-function OppCard({ o, toast, refresh }) {
-  const [amount, setAmount] = useState(o.recommended_stake || 2)
-  const [placing, setPlacing] = useState(false)
+interface OppCardProps {
+  o: Opportunity
+  toast: ToastFn
+  refresh: () => void
+}
+
+function OppCard({ o, toast, refresh }: OppCardProps) {
+  const [amount, setAmount] = useState<string>(String(o.recommended_stake || 2))
   const v = VERDICT[o.verdict] || VERDICT.Decent
   const price = o.current_price
   const invested = o.held_shares > 0
+  const numericAmount = Number(amount) || 0
 
-  async function place() {
-    setPlacing(true)
+  // Place-trade flow as an action — `placing` is the action's pending state.
+  const [, place, placing] = useActionState(async () => {
     try {
       const r = await api.trade({
         token_id: o.asset,
@@ -129,11 +141,9 @@ function OppCard({ o, toast, refresh }) {
       toast(r.message, 'success')
       refresh()
     } catch (e) {
-      toast(e.message, 'error')
-    } finally {
-      setPlacing(false)
+      toast(e instanceof Error ? e.message : String(e), 'error')
     }
-  }
+  }, undefined)
 
   return (
     <Card className="rise flex flex-col gap-3 p-5">
@@ -156,8 +166,8 @@ function OppCard({ o, toast, refresh }) {
       <p className="text-[13px] leading-snug text-ink-dim">{o.headline}</p>
 
       <div className="flex flex-wrap gap-1.5">
-        {o.traders.slice(0, 4).map((t, i) => (
-          <span key={i} className="rounded-md bg-violet/12 px-2 py-0.5 text-[11px] text-violet">
+        {o.traders.slice(0, 4).map((t) => (
+          <span key={t} className="rounded-md bg-violet/12 px-2 py-0.5 text-[11px] text-violet">
             {t}
           </span>
         ))}
@@ -185,78 +195,82 @@ function OppCard({ o, toast, refresh }) {
         ))}
       </div>
 
-      <div>
-        <div className="mb-1.5 flex items-center justify-between">
-          <label className="text-[11px] uppercase tracking-wide text-ink-faint">
-            Your stake
-          </label>
-          <span className="text-[11px] text-ink-faint">
-            engine proposes{' '}
-            <button
-              onClick={() => setAmount(o.recommended_stake)}
-              className="tnum font-semibold text-gold hover:underline"
-            >
-              {usd(o.recommended_stake)}
-            </button>
-          </span>
+      <form action={place} className="mt-auto flex flex-col gap-3">
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label className="text-[11px] uppercase tracking-wide text-ink-faint">
+              Your stake
+            </label>
+            <span className="text-[11px] text-ink-faint">
+              engine proposes{' '}
+              <button
+                type="button"
+                onClick={() => setAmount(String(o.recommended_stake))}
+                className="tnum font-semibold text-gold hover:underline"
+              >
+                {usd(o.recommended_stake)}
+              </button>
+            </span>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="number"
+              min="1"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="w-24 rounded-lg border border-border bg-surface px-3 py-2
+                tnum text-ink focus:border-gold focus:outline-none"
+            />
+            {[2, 5, 10].map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => setAmount(String(q))}
+                className={`flex-1 rounded-md border text-xs transition cursor-pointer
+                  ${numericAmount === q
+                    ? 'border-gold bg-gold/10 text-gold'
+                    : 'border-border text-ink-dim hover:text-ink'}`}
+              >
+                ${q}
+              </button>
+            ))}
+          </div>
         </div>
+
+        <Payoff
+          stake={numericAmount}
+          price={price}
+          outcome={o.outcome}
+          title="If you take this trade"
+        />
+
         <div className="flex gap-2">
-          <input
-            type="number"
-            min="1"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="w-24 rounded-lg border border-border bg-surface px-3 py-2
-              tnum text-ink focus:border-gold focus:outline-none"
-          />
-          {[2, 5, 10].map((q) => (
-            <button
-              key={q}
-              onClick={() => setAmount(q)}
-              className={`flex-1 rounded-md border text-xs transition cursor-pointer
-                ${Number(amount) === q
-                  ? 'border-gold bg-gold/10 text-gold'
-                  : 'border-border text-ink-dim hover:text-ink'}`}
-            >
-              ${q}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <Payoff
-        stake={Number(amount) || 0}
-        price={price}
-        outcome={o.outcome}
-        title="If you take this trade"
-      />
-
-      <div className="mt-auto flex gap-2">
-        <Button
-          className="flex-1"
-          icon="check"
-          disabled={placing || Number(amount) < 1}
-          onClick={place}
-        >
-          {placing
-            ? 'Placing…'
-            : `${invested ? 'Add' : 'Take trade'} · ${usd(Number(amount) || 0)}`}
-        </Button>
-        {o.condition_id && (
-          <Link
-            to={`/market/${o.condition_id}`}
-            className="flex items-center rounded-lg border border-border px-3
-              text-sm text-ink-dim transition hover:text-ink hover:border-ink-faint"
+          <Button
+            type="submit"
+            className="flex-1"
+            icon="check"
+            disabled={placing || numericAmount < 1}
           >
-            Market
-          </Link>
-        )}
-      </div>
+            {placing
+              ? 'Placing…'
+              : `${invested ? 'Add' : 'Take trade'} · ${usd(numericAmount)}`}
+          </Button>
+          {o.condition_id && (
+            <Link
+              to={`/market/${o.condition_id}`}
+              className="flex items-center rounded-lg border border-border px-3
+                text-sm text-ink-dim transition hover:text-ink hover:border-ink-faint"
+            >
+              Market
+            </Link>
+          )}
+        </div>
+      </form>
     </Card>
   )
 }
 
-function FactorRow({ f }) {
+function FactorRow({ f }: { f: Factor }) {
   const ratio = f.max ? f.points / f.max : 0
   const color =
     ratio >= 0.66 ? 'var(--color-up)' : ratio >= 0.33 ? 'var(--color-gold)' : 'var(--color-down)'

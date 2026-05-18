@@ -1,30 +1,88 @@
-import { Routes, Route } from 'react-router-dom'
-import { ToastProvider } from './components/Toast.jsx'
-import Layout from './components/Layout.jsx'
-import Dashboard from './pages/Dashboard.jsx'
-import BestTrades from './pages/BestTrades.jsx'
-import Autopilot from './pages/Autopilot.jsx'
-import Proposals from './pages/Proposals.jsx'
-import Markets from './pages/Markets.jsx'
-import MarketDetail from './pages/MarketDetail.jsx'
-import Learn from './pages/Learn.jsx'
-import Settings from './pages/Settings.jsx'
+import { Suspense, type ReactNode } from 'react'
+import { createBrowserRouter, RouterProvider } from 'react-router-dom'
+import { ToastProvider } from './components/Toast'
+import { StateProvider } from './state'
+import Layout from './components/Layout'
+import RouteError from './RouteError'
+import { Loading } from './components/ui'
+
+// Suspense fallback for lazily-loaded route chunks.
+const withSuspense = (node: ReactNode) => (
+  <Suspense fallback={<Loading />}>{node}</Suspense>
+)
+
+const router = createBrowserRouter([
+  {
+    path: '/',
+    element: withSuspense(<Layout />),
+    errorElement: <RouteError />,
+    children: [
+      {
+        index: true,
+        lazy: async () => {
+          const m = await import('./pages/Dashboard')
+          return { Component: m.default }
+        },
+      },
+      {
+        path: 'best',
+        lazy: async () => {
+          const m = await import('./pages/BestTrades')
+          return { Component: m.default }
+        },
+      },
+      {
+        path: 'autopilot',
+        lazy: async () => {
+          const m = await import('./pages/Autopilot')
+          return { Component: m.default }
+        },
+      },
+      {
+        path: 'copy',
+        lazy: async () => {
+          const m = await import('./pages/Proposals')
+          return { Component: m.default }
+        },
+      },
+      {
+        path: 'markets',
+        lazy: async () => {
+          const m = await import('./pages/Markets')
+          return { Component: m.default, loader: m.loader }
+        },
+      },
+      {
+        path: 'market/:id',
+        lazy: async () => {
+          const m = await import('./pages/MarketDetail')
+          return { Component: m.default, loader: m.loader }
+        },
+      },
+      {
+        path: 'learn',
+        lazy: async () => {
+          const m = await import('./pages/Learn')
+          return { Component: m.default }
+        },
+      },
+      {
+        path: 'settings',
+        lazy: async () => {
+          const m = await import('./pages/Settings')
+          return { Component: m.default, loader: m.loader }
+        },
+      },
+    ],
+  },
+])
 
 export default function App() {
   return (
     <ToastProvider>
-      <Layout>
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/best" element={<BestTrades />} />
-          <Route path="/autopilot" element={<Autopilot />} />
-          <Route path="/copy" element={<Proposals />} />
-          <Route path="/markets" element={<Markets />} />
-          <Route path="/market/:id" element={<MarketDetail />} />
-          <Route path="/learn" element={<Learn />} />
-          <Route path="/settings" element={<Settings />} />
-        </Routes>
-      </Layout>
+      <StateProvider>
+        <RouterProvider router={router} />
+      </StateProvider>
     </ToastProvider>
   )
 }

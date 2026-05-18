@@ -1,59 +1,37 @@
-import { useState, useEffect } from 'react'
-import { useParams, Link } from 'react-router-dom'
-import { api } from '../api.js'
-import { Payoff } from '../components/Payoff.jsx'
+import { useState, useActionState } from 'react'
 import {
-  Card, Button, OutcomeBadge, ProbBar, Loading, Empty, InfoNote,
-} from '../components/ui.jsx'
-import { Icon } from '../components/icons.jsx'
-import { useToast } from '../components/Toast.jsx'
-import { prob, usd, isYes } from '../lib/format.js'
+  Link,
+  useLoaderData,
+  type LoaderFunctionArgs,
+} from 'react-router-dom'
+import { api } from '../api'
+import type { Token } from '../types'
+import { Payoff } from '../components/Payoff'
+import {
+  Card, Button, OutcomeBadge, ProbBar, InfoNote,
+} from '../components/ui'
+import { Icon } from '../components/icons'
+import { useToast } from '../components/Toast'
+import { prob, usd, isYes } from '../lib/format'
 
 const QUICK = [2, 5, 10, 25]
 
+/** One-shot market load. Fetch errors propagate to the route errorElement. */
+export async function loader({ params }: LoaderFunctionArgs) {
+  return api.market(params.id ?? '')
+}
+
 export default function MarketDetail() {
-  const { id } = useParams()
+  const { market } = useLoaderData() as Awaited<ReturnType<typeof loader>>
   const toast = useToast()
-  const [market, setMarket] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
-  const [pick, setPick] = useState(null)
-  const [amount, setAmount] = useState(5)
-  const [placing, setPlacing] = useState(false)
+  const [pick, setPick] = useState<Token | null>(
+    (market.tokens || [])[0] || null,
+  )
+  const [amount, setAmount] = useState<string>('5')
 
-  useEffect(() => {
-    let alive = true
-    setLoading(true)
-    setError(null)
-    api
-      .market(id)
-      .then((d) => {
-        if (!alive) return
-        setMarket(d.market)
-        setPick((d.market.tokens || [])[0] || null)
-      })
-      .catch((e) => alive && setError(e.message))
-      .finally(() => alive && setLoading(false))
-    return () => {
-      alive = false
-    }
-  }, [id])
-
-  if (loading) return <Loading label="Loading market…" />
-  if (error || !market) {
-    return (
-      <Empty icon="info" title="Couldn't load this market">
-        {error || 'Unknown market.'} <Link className="text-gold" to="/markets">Back to markets</Link>
-      </Empty>
-    )
-  }
-
-  const tokens = market.tokens || []
-  const tradeable = market.accepting_orders && !market.closed
-
-  async function place() {
+  // Place-trade flow as an action — `placing` is the action's pending state.
+  const [, place, placing] = useActionState(async () => {
     if (!pick) return
-    setPlacing(true)
     try {
       const r = await api.trade({
         token_id: pick.token_id,
@@ -65,11 +43,12 @@ export default function MarketDetail() {
       })
       toast(r.message, 'success')
     } catch (e) {
-      toast(e.message, 'error')
-    } finally {
-      setPlacing(false)
+      toast(e instanceof Error ? e.message : String(e), 'error')
     }
-  }
+  }, undefined)
+
+  const tokens = market.tokens || []
+  const tradeable = market.accepting_orders && !market.closed
 
   return (
     <div className="space-y-5">
@@ -154,45 +133,48 @@ export default function MarketDetail() {
                   </span>
                 </div>
 
-                <label className="mb-1.5 block text-[11px] uppercase tracking-wide text-ink-faint">
-                  Amount to stake (USDC)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="mb-2 w-full rounded-lg border border-border bg-surface px-3 py-2.5
-                    tnum text-ink focus:border-gold focus:outline-none"
-                />
-                <div className="mb-4 flex gap-2">
-                  {QUICK.map((q) => (
-                    <button
-                      key={q}
-                      onClick={() => setAmount(q)}
-                      className={`flex-1 rounded-md border py-1.5 text-xs transition cursor-pointer
-                        ${Number(amount) === q
-                          ? 'border-gold bg-gold/10 text-gold'
-                          : 'border-border text-ink-dim hover:text-ink'}`}
-                    >
-                      ${q}
-                    </button>
-                  ))}
-                </div>
+                <form action={place}>
+                  <label className="mb-1.5 block text-[11px] uppercase tracking-wide text-ink-faint">
+                    Amount to stake (USDC)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    className="mb-2 w-full rounded-lg border border-border bg-surface px-3 py-2.5
+                      tnum text-ink focus:border-gold focus:outline-none"
+                  />
+                  <div className="mb-4 flex gap-2">
+                    {QUICK.map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => setAmount(String(q))}
+                        className={`flex-1 rounded-md border py-1.5 text-xs transition cursor-pointer
+                          ${Number(amount) === q
+                            ? 'border-gold bg-gold/10 text-gold'
+                            : 'border-border text-ink-dim hover:text-ink'}`}
+                      >
+                        ${q}
+                      </button>
+                    ))}
+                  </div>
 
-                <Payoff stake={Number(amount) || 0} price={pick.price} outcome={pick.outcome} />
+                  <Payoff stake={Number(amount) || 0} price={pick.price} outcome={pick.outcome} />
 
-                <Button
-                  className="mt-4 w-full"
-                  disabled={placing || !tradeable || Number(amount) < 1}
-                  onClick={place}
-                >
-                  {placing
-                    ? 'Placing…'
-                    : !tradeable
-                    ? 'Market closed'
-                    : `Buy ${usd(Number(amount) || 0)} of ${pick.outcome}`}
-                </Button>
+                  <Button
+                    type="submit"
+                    className="mt-4 w-full"
+                    disabled={placing || !tradeable || Number(amount) < 1}
+                  >
+                    {placing
+                      ? 'Placing…'
+                      : !tradeable
+                      ? 'Market closed'
+                      : `Buy ${usd(Number(amount) || 0)} of ${pick.outcome}`}
+                  </Button>
+                </form>
               </>
             ) : (
               <p className="text-sm text-ink-dim">This market has no tradeable outcomes.</p>

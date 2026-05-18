@@ -1,31 +1,28 @@
-import { useState, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
-import { api } from '../api.js'
-import { Card, Button, Loading, Empty } from '../components/ui.jsx'
-import { Icon } from '../components/icons.jsx'
-import { prob, isYes } from '../lib/format.js'
+import { useState } from 'react'
+import {
+  Link,
+  useLoaderData,
+  useSearchParams,
+  type LoaderFunctionArgs,
+} from 'react-router-dom'
+import { api } from '../api'
+import type { Market } from '../types'
+import { Card, Button, Empty } from '../components/ui'
+import { Icon } from '../components/icons'
+import { prob, isYes } from '../lib/format'
+
+/** One-shot markets search. Re-runs whenever the `?q=` param changes. */
+export async function loader({ request }: LoaderFunctionArgs) {
+  const q = new URL(request.url).searchParams.get('q') ?? ''
+  return api.markets(q)
+}
 
 export default function Markets() {
-  const [query, setQuery] = useState('')
-  const [input, setInput] = useState('')
-  const [markets, setMarkets] = useState(null)
-  const [loading, setLoading] = useState(true)
-
-  const load = useCallback(async (q) => {
-    setLoading(true)
-    try {
-      const d = await api.markets(q)
-      setMarkets(d.markets || [])
-    } catch {
-      setMarkets([])
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    load(query)
-  }, [query, load])
+  const { markets } = useLoaderData() as Awaited<ReturnType<typeof loader>>
+  const [searchParams, setSearchParams] = useSearchParams()
+  const query = searchParams.get('q') ?? ''
+  const [input, setInput] = useState(query)
+  const list = markets || []
 
   return (
     <div className="space-y-5">
@@ -40,7 +37,8 @@ export default function Markets() {
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          setQuery(input.trim())
+          const q = input.trim()
+          setSearchParams(q ? { q } : {})
         }}
         className="flex gap-2"
       >
@@ -61,9 +59,7 @@ export default function Markets() {
         <Button type="submit">Search</Button>
       </form>
 
-      {loading ? (
-        <Loading label="Loading markets…" />
-      ) : !markets || markets.length === 0 ? (
+      {list.length === 0 ? (
         <Card className="p-6">
           <Empty icon="search" title="No markets found">
             {query ? `Nothing matches “${query}”.` : 'Try a search above.'}
@@ -71,7 +67,7 @@ export default function Markets() {
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-          {markets.map((m) => (
+          {list.map((m) => (
             <MarketCard key={m.condition_id} m={m} />
           ))}
         </div>
@@ -80,7 +76,7 @@ export default function Markets() {
   )
 }
 
-function MarketCard({ m }) {
+function MarketCard({ m }: { m: Market }) {
   return (
     <Link
       to={`/market/${m.condition_id}`}

@@ -1,11 +1,11 @@
-import { useState } from 'react'
-import { api, usePoll } from '../api.js'
-import { Card, Loading } from '../components/ui.jsx'
-import { Icon } from '../components/icons.jsx'
-import { useToast } from '../components/Toast.jsx'
-import { timeAgo } from '../lib/format.js'
+import { useActionState } from 'react'
+import { api, usePoll } from '../api'
+import { Card, Loading } from '../components/ui'
+import { Icon } from '../components/icons'
+import { useToast } from '../components/Toast'
+import { timeAgo } from '../lib/format'
 
-const KIND = {
+const KIND: Record<string, { color: string; bg: string; icon: string }> = {
   trade: { color: 'text-up', bg: 'bg-up/15', icon: 'check' },
   pause: { color: 'text-gold', bg: 'bg-gold/15', icon: 'info' },
   error: { color: 'text-down', bg: 'bg-down/15', icon: 'x' },
@@ -15,26 +15,23 @@ const KIND = {
 export default function Autopilot() {
   const { data, loading, refresh } = usePoll(api.autopilot, 15000)
   const toast = useToast()
-  const [busy, setBusy] = useState(false)
-
-  if (loading && !data) return <Loading label="Loading autopilot…" />
 
   const s = data || {}
   const on = !!s.enabled
 
-  async function toggle() {
-    setBusy(true)
+  // Toggle flow as an action — `busy` is the action's pending state.
+  const [, toggle, busy] = useActionState(async () => {
     try {
       const r = await api.toggleAutopilot(!on)
       toast(r.enabled ? 'Autopilot is ON.' : 'Autopilot is OFF.',
             r.enabled ? 'success' : 'info')
       refresh()
     } catch (e) {
-      toast(e.message, 'error')
-    } finally {
-      setBusy(false)
+      toast(e instanceof Error ? e.message : String(e), 'error')
     }
-  }
+  }, undefined)
+
+  if (loading && !data) return <Loading label="Loading autopilot…" />
 
   const guardrails = [
     'Acts only on Strong-verdict picks from the engine',
@@ -74,17 +71,19 @@ export default function Autopilot() {
               </div>
             </div>
           </div>
-          <button
-            onClick={toggle}
-            disabled={busy}
-            className={`relative h-9 w-16 shrink-0 rounded-full transition cursor-pointer
-              disabled:opacity-50 ${on ? 'bg-up' : 'bg-surface-2'}`}
-          >
-            <span
-              className={`absolute top-1 h-7 w-7 rounded-full bg-ink transition-all
-                ${on ? 'left-8' : 'left-1'}`}
-            />
-          </button>
+          <form action={toggle}>
+            <button
+              type="submit"
+              disabled={busy}
+              className={`relative h-9 w-16 shrink-0 rounded-full transition cursor-pointer
+                disabled:opacity-50 ${on ? 'bg-up' : 'bg-surface-2'}`}
+            >
+              <span
+                className={`absolute top-1 h-7 w-7 rounded-full bg-ink transition-all
+                  ${on ? 'left-8' : 'left-1'}`}
+              />
+            </button>
+          </form>
         </div>
       </Card>
 
@@ -112,7 +111,7 @@ export default function Autopilot() {
             {s.log.map((e, i) => {
               const k = KIND[e.kind] || KIND.info
               return (
-                <li key={i} className="flex items-center gap-3 py-2.5">
+                <li key={`${e.ts}-${e.message}-${i}`} className="flex items-center gap-3 py-2.5">
                   <span className={`flex h-6 w-6 shrink-0 items-center justify-center
                     rounded-md ${k.bg} ${k.color}`}>
                     <Icon name={k.icon} size={13} strokeWidth={2.4} />

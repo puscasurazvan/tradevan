@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
-import { Card } from '../components/ui.jsx'
-import { Icon } from '../components/icons.jsx'
+import { Card } from '../components/ui'
+import { Icon } from '../components/icons'
 
 const STEPS = [
   {

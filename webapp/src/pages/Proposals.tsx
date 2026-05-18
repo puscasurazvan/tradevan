@@ -1,21 +1,50 @@
-import { useState } from 'react'
-import { api, usePoll } from '../api.js'
-import { Payoff } from '../components/Payoff.jsx'
-import { Card, Button, OutcomeBadge, Loading, Empty, InfoNote } from '../components/ui.jsx'
-import { Icon } from '../components/icons.jsx'
-import { useToast } from '../components/Toast.jsx'
-import { usd } from '../lib/format.js'
+import { useState, useActionState } from 'react'
+import { api, usePoll } from '../api'
+import type { Factor, Proposal, SellProposal } from '../types'
+import type { ToastFn } from '../components/Toast'
+import { Payoff } from '../components/Payoff'
+import { Card, Button, OutcomeBadge, Loading, Empty, InfoNote } from '../components/ui'
+import { Icon } from '../components/icons'
+import { useToast } from '../components/Toast'
+import { usd } from '../lib/format'
 
-const VERDICT = {
+const VERDICT: Record<string, { cls: string; icon: string }> = {
   Copy: { cls: 'border-up/35 bg-up/15 text-up', icon: 'check' },
   Consider: { cls: 'border-gold/35 bg-gold/15 text-gold', icon: 'info' },
   Skip: { cls: 'border-border bg-surface-2 text-ink-faint', icon: 'x' },
 }
 
+// Both proposal kinds share the fields the decide() call needs.
+type DecidableProposal = Proposal | SellProposal
+
+/**
+ * Run a decide() call for one proposal. Returns void; toasts on its own.
+ * Each card owns its own action, so pending state is naturally per-card.
+ */
+async function runDecide(
+  p: DecidableProposal,
+  action: 'approve' | 'skip',
+  toast: ToastFn,
+  refresh: () => void,
+  amount?: number,
+) {
+  try {
+    const r = await api.decide({
+      action, amount,
+      key: p.key, wallet: p.wallet, asset: p.asset, side: p.side,
+      title: p.title, outcome: p.outcome,
+      condition_id: 'condition_id' in p ? p.condition_id : undefined,
+    })
+    toast(r.message, action === 'approve' ? 'success' : 'info')
+    refresh()
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), 'error')
+  }
+}
+
 export default function Proposals() {
   const { data, loading, refresh } = usePoll(api.proposals, 25000)
   const toast = useToast()
-  const [busy, setBusy] = useState('')
   const [showSkips, setShowSkips] = useState(false)
 
   if (loading && !data) {
@@ -26,24 +55,10 @@ export default function Proposals() {
   const sells = data?.sells || []
   const baselined = data?.baselined || []
   const visible = showSkips ? all : all.filter((p) => p.verdict !== 'Skip')
-  const counts = all.reduce((a, p) => ({ ...a, [p.verdict]: (a[p.verdict] || 0) + 1 }), {})
-
-  async function decide(p, action, amount) {
-    setBusy(p.key + action)
-    try {
-      const r = await api.decide({
-        action, amount,
-        key: p.key, wallet: p.wallet, asset: p.asset, side: p.side,
-        title: p.title, outcome: p.outcome, condition_id: p.condition_id,
-      })
-      toast(r.message, action === 'approve' ? 'success' : 'info')
-      refresh()
-    } catch (e) {
-      toast(e.message, 'error')
-    } finally {
-      setBusy('')
-    }
-  }
+  const counts = all.reduce<Record<string, number>>(
+    (a, p) => ({ ...a, [p.verdict]: (a[p.verdict] || 0) + 1 }),
+    {},
+  )
 
   return (
     <div className="space-y-5">
@@ -95,7 +110,7 @@ export default function Proposals() {
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {visible.map((p) => (
-            <ProposalCard key={p.key} p={p} busy={busy} onDecide={decide} />
+            <ProposalCard key={p.key} p={p} toast={toast} refresh={refresh} />
           ))}
         </div>
       )}
@@ -105,7 +120,7 @@ export default function Proposals() {
           <h2 className="text-base text-ink">Exits — traders selling out</h2>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {sells.map((p) => (
-              <SellCard key={p.key} p={p} busy={busy} onDecide={decide} />
+              <SellCard key={p.key} p={p} toast={toast} refresh={refresh} />
             ))}
           </div>
         </div>
@@ -114,11 +129,27 @@ export default function Proposals() {
   )
 }
 
-function ProposalCard({ p, busy, onDecide }) {
-  const [amount, setAmount] = useState(p.recommended_stake || 2)
+interface ProposalCardProps {
+  p: Proposal
+  toast: ToastFn
+  refresh: () => void
+}
+
+function ProposalCard({ p, toast, refresh }: ProposalCardProps) {
+  const [amount, setAmount] = useState<string>(String(p.recommended_stake || 2))
   const v = VERDICT[p.verdict] || VERDICT.Consider
-  const working = busy.startsWith(p.key)
   const price = p.current_price || p.whale_price
+  const numericAmount = Number(amount) || 0
+
+  // Approve and skip are separate actions on the same card — each tracks its
+  // own pending state, so the engine knows exactly which button is working.
+  const [, approve, approving] = useActionState(async () => {
+    await runDecide(p, 'approve', toast, refresh, Number(amount))
+  }, undefined)
+  const [, skip, skipping] = useActionState(async () => {
+    await runDecide(p, 'skip', toast, refresh)
+  }, undefined)
+  const working = approving || skipping
 
   return (
     <Card className="rise flex flex-col gap-3 p-5">
@@ -150,73 +181,80 @@ function ProposalCard({ p, busy, onDecide }) {
         ))}
       </div>
 
-      <div>
-        <div className="mb-1.5 flex items-center justify-between">
-          <label className="text-[11px] uppercase tracking-wide text-ink-faint">
-            Your stake
-          </label>
-          <span className="text-[11px] text-ink-faint">
-            engine proposes{' '}
-            <button
-              onClick={() => setAmount(p.recommended_stake)}
-              className="tnum font-semibold text-gold hover:underline"
-            >
-              {usd(p.recommended_stake)}
-            </button>
-          </span>
+      <form action={approve} className="mt-auto flex flex-col gap-3">
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label className="text-[11px] uppercase tracking-wide text-ink-faint">
+              Your stake
+            </label>
+            <span className="text-[11px] text-ink-faint">
+              engine proposes{' '}
+              <button
+                type="button"
+                onClick={() => setAmount(String(p.recommended_stake))}
+                className="tnum font-semibold text-gold hover:underline"
+              >
+                {usd(p.recommended_stake)}
+              </button>
+            </span>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="number"
+              min="1"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="w-24 rounded-lg border border-border bg-surface px-3 py-2
+                tnum text-ink focus:border-gold focus:outline-none"
+            />
+            {[2, 5, 10].map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => setAmount(String(q))}
+                className={`flex-1 rounded-md border text-xs transition cursor-pointer
+                  ${numericAmount === q
+                    ? 'border-gold bg-gold/10 text-gold'
+                    : 'border-border text-ink-dim hover:text-ink'}`}
+              >
+                ${q}
+              </button>
+            ))}
+          </div>
         </div>
+
+        <Payoff
+          stake={numericAmount}
+          price={price}
+          outcome={p.outcome}
+          title="If you stake this"
+        />
+
         <div className="flex gap-2">
-          <input
-            type="number"
-            min="1"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="w-24 rounded-lg border border-border bg-surface px-3 py-2
-              tnum text-ink focus:border-gold focus:outline-none"
-          />
-          {[2, 5, 10].map((q) => (
-            <button
-              key={q}
-              onClick={() => setAmount(q)}
-              className={`flex-1 rounded-md border text-xs transition cursor-pointer
-                ${Number(amount) === q
-                  ? 'border-gold bg-gold/10 text-gold'
-                  : 'border-border text-ink-dim hover:text-ink'}`}
-            >
-              ${q}
-            </button>
-          ))}
+          <Button
+            type="submit"
+            variant={p.verdict === 'Copy' ? 'success' : 'primary'}
+            className="flex-1"
+            icon="check"
+            disabled={working || numericAmount < 1}
+          >
+            {approving ? 'Placing…' : `Copy · ${usd(numericAmount)}`}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={working}
+            onClick={() => skip()}
+          >
+            Skip
+          </Button>
         </div>
-      </div>
-
-      <Payoff
-        stake={Number(amount) || 0}
-        price={price}
-        outcome={p.outcome}
-        title="If you stake this"
-      />
-
-      <div className="mt-auto flex gap-2">
-        <Button
-          variant={p.verdict === 'Copy' ? 'success' : 'primary'}
-          className="flex-1"
-          icon="check"
-          disabled={working || Number(amount) < 1}
-          onClick={() => onDecide(p, 'approve', Number(amount))}
-        >
-          {working && busy.endsWith('approve')
-            ? 'Placing…'
-            : `Copy · ${usd(Number(amount) || 0)}`}
-        </Button>
-        <Button variant="ghost" disabled={working} onClick={() => onDecide(p, 'skip')}>
-          Skip
-        </Button>
-      </div>
+      </form>
     </Card>
   )
 }
 
-function FactorRow({ f }) {
+function FactorRow({ f }: { f: Factor }) {
   const ratio = f.max ? f.points / f.max : 0
   const color =
     ratio >= 0.66 ? 'var(--color-up)' : ratio >= 0.33 ? 'var(--color-gold)' : 'var(--color-down)'
@@ -236,9 +274,23 @@ function FactorRow({ f }) {
   )
 }
 
-function SellCard({ p, busy, onDecide }) {
-  const working = busy.startsWith(p.key)
+interface SellCardProps {
+  p: SellProposal
+  toast: ToastFn
+  refresh: () => void
+}
+
+function SellCard({ p, toast, refresh }: SellCardProps) {
   const holds = p.held > 0
+
+  const [, approve, approving] = useActionState(async () => {
+    await runDecide(p, 'approve', toast, refresh)
+  }, undefined)
+  const [, skip, skipping] = useActionState(async () => {
+    await runDecide(p, 'skip', toast, refresh)
+  }, undefined)
+  const working = approving || skipping
+
   return (
     <Card className="rise flex flex-col gap-3 p-5">
       <div className="flex items-center justify-between">
@@ -261,11 +313,11 @@ function SellCard({ p, busy, onDecide }) {
               variant="primary"
               className="flex-1"
               disabled={working}
-              onClick={() => onDecide(p, 'approve')}
+              onClick={() => approve()}
             >
-              Copy sell
+              {approving ? 'Placing…' : 'Copy sell'}
             </Button>
-            <Button variant="ghost" disabled={working} onClick={() => onDecide(p, 'skip')}>
+            <Button variant="ghost" disabled={working} onClick={() => skip()}>
               Skip
             </Button>
           </>
@@ -274,7 +326,7 @@ function SellCard({ p, busy, onDecide }) {
             variant="ghost"
             className="flex-1"
             disabled={working}
-            onClick={() => onDecide(p, 'skip')}
+            onClick={() => skip()}
           >
             Dismiss
           </Button>
