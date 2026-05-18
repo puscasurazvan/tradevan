@@ -1,7 +1,6 @@
 import { useState, useActionState } from 'react'
-import { useLoaderData, useRevalidator } from 'react-router-dom'
 import { api } from '../api'
-import type { settingsUpdateLoader } from '../loaders'
+import { useUpdateCheck } from '../update-context'
 import { Card, Button, SectionHead } from '../components/ui'
 import { Icon } from '../components/icons'
 import { useToast } from '../components/toast-context'
@@ -24,18 +23,18 @@ export default function Settings() {
 
 // --- About & updates ---------------------------------------------------
 function UpdatesCard() {
-  const info = useLoaderData() as Awaited<ReturnType<typeof settingsUpdateLoader>>
+  // Shared update check — the same poll the header badge/modal read from.
+  const { data: info, refresh } = useUpdateCheck()
   const [token, setToken] = useState('')
   const toast = useToast()
-  const revalidator = useRevalidator()
 
   // Save-token flow as an action — `savingToken` is the action's pending state.
   const [, saveToken, savingToken] = useActionState(async () => {
     try {
       const r = await api.setUpdateToken(token.trim())
       toast(r.has_token ? 'Token saved — checking…' : 'Token cleared.', 'success')
-      // re-run the route loader so the card reflects the new token state
-      revalidator.revalidate()
+      // re-run the shared update check so the card, badge and modal agree
+      await refresh()
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error')
     }

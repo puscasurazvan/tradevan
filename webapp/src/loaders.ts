@@ -11,8 +11,3 @@ export async function marketsLoader({ request }: LoaderFunctionArgs) {
   const q = new URL(request.url).searchParams.get('q') ?? ''
   return api.markets(q)
 }
-
-/** One-shot update-check load for the /settings route. */
-export async function settingsUpdateLoader() {
-  return api.updateCheck()
-}

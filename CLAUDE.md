@@ -30,7 +30,7 @@ Python changes.
   - `data_api.py` — Polymarket leaderboard + Data API
   - `updater.py` — in-app updater (checks GitHub, runs the installer)
 - `webui/app.py` — Flask: `/api/*` JSON + serves the built React app
-- `webapp/` — React (Vite) SPA + PWA — plain JS/JSX, Tailwind v4
+- `webapp/` — React 19 (Vite) SPA + PWA — TypeScript (strict), Tailwind v4
 - `desktop_app.py` + `desktop.spec` — PyInstaller **onedir** bundle
 - `installer.iss` — Inno Setup script → `TradeVan-Setup.exe`
 
@@ -71,10 +71,14 @@ Python changes.
   step: edit the repo-root `VERSION` file in your own commit and CI ships
   it as-is, no auto-bump. The updater compares `MAJOR.MINOR` tuples;
   `polytrader/VERSION` (the stamped `vX.Y`) is git-ignored.
-- Software updates live on the `/settings` page; a slim `UpdateBanner`
-  (never a modal) announces a new version under the header.
-- Frontend: plain JSX (no TypeScript), Tailwind v4 tokens (`bg-bg`,
-  `text-ink`, `text-gold`…); components in `src/components`, pages in `src/pages`.
+- Software updates: the `/settings` page manages the token + install;
+  `UpdateModal` pops once per launch and a gold badge sits on the
+  settings-gear when a build is available. All three read one shared poll
+  (`UpdateProvider` / `useUpdateCheck`) so they never disagree.
+- Frontend: TypeScript (strict), React 19 (`useActionState`, data router,
+  route loaders), Tailwind v4 tokens (`bg-bg`, `text-ink`, `text-gold`…);
+  components in `src/components`, pages in `src/pages`. `npm run build`
+  runs `tsc -b` first — keep it green.
 - Python: stdlib + `requirements.txt` deps; module-level docstrings.
 - Charts: the equity curve uses **TradingView Lightweight Charts v5**
   (`BaselineSeries`); Donut + ScenarioBar are hand-built SVG. Never put an

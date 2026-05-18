@@ -1,9 +1,9 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState } from 'react'
 import { NavLink, Link, Outlet } from 'react-router-dom'
-import { api } from '../api'
 import { useAppState } from '../state-context'
+import { useUpdateCheck } from '../update-context'
 import { Icon } from './icons'
-import UpdateBanner from './UpdateBanner'
+import UpdateModal from './UpdateModal'
 import ErrorBoundary from './ErrorBoundary'
 
 interface NavItem {
@@ -44,29 +44,11 @@ function Logo() {
 export default function Layout() {
   const { data } = useAppState()
   const version = data?.version ?? ''
-  const [updateVersion, setUpdateVersion] = useState<string | null>(null)
-  // the version we've already shown the banner for — so a dismissed update
-  // doesn't keep re-appearing, but a newer version still does
-  const notified = useRef<string | null>(null)
-
-  useEffect(() => {
-    // check for updates at launch, then every 15 min — so a build that
-    // ships while the app is open still pops the dialog, no restart needed
-    async function checkUpdate() {
-      try {
-        const i = await api.updateCheck()
-        if (i.update_available && i.latest_label !== notified.current) {
-          notified.current = i.latest_label ?? null
-          setUpdateVersion(i.latest_label ?? null)
-        }
-      } catch {
-        /* offline or no token — try again next interval */
-      }
-    }
-    checkUpdate()
-    const t = setInterval(checkUpdate, 15 * 60 * 1000)
-    return () => clearInterval(t)
-  }, [])
+  // Shared update check (polled in UpdateProvider). The settings-gear badge
+  // tracks it live; the modal pops once per app launch until dismissed.
+  const { data: update } = useUpdateCheck()
+  const hasUpdate = Boolean(update?.update_available)
+  const [modalDismissed, setModalDismissed] = useState(false)
 
   return (
     <div className="min-h-screen">
@@ -117,9 +99,9 @@ export default function Layout() {
 
           <NavLink
             to="/settings"
-            title="Settings"
+            title={hasUpdate ? 'Settings — update available' : 'Settings'}
             className={({ isActive }) =>
-              `flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+              `relative flex h-8 w-8 items-center justify-center rounded-lg border transition ${
                 isActive
                   ? 'border-ink-faint text-ink'
                   : 'border-border text-ink-dim hover:text-ink hover:border-ink-faint'
@@ -127,16 +109,22 @@ export default function Layout() {
             }
           >
             <Icon name="settings" size={16} />
+            {hasUpdate && (
+              <span
+                aria-label="Update available"
+                className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full
+                  bg-gold ring-2 ring-bg"
+              />
+            )}
           </NavLink>
         </div>
       </header>
 
-      {updateVersion && (
-        <UpdateBanner
-          version={updateVersion}
-          onDismiss={() => setUpdateVersion(null)}
-        />
-      )}
+      <UpdateModal
+        open={hasUpdate && !modalDismissed}
+        info={update}
+        onClose={() => setModalDismissed(true)}
+      />
 
       <main className="mx-auto max-w-[1800px] px-6 py-7 lg:px-8">
         <ErrorBoundary>

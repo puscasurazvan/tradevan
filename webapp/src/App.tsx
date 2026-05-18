@@ -2,10 +2,11 @@ import { Suspense, type ReactNode } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import { ToastProvider } from './components/Toast'
 import { StateProvider } from './state'
+import { UpdateProvider } from './update'
 import Layout from './components/Layout'
 import RouteError from './RouteError'
 import { Loading } from './components/ui'
-import { marketLoader, marketsLoader, settingsUpdateLoader } from './loaders'
+import { marketLoader, marketsLoader } from './loaders'
 
 // Suspense fallback for lazily-loaded route chunks.
 const withSuspense = (node: ReactNode) => (
@@ -71,7 +72,7 @@ const router = createBrowserRouter([
         path: 'settings',
         lazy: async () => {
           const m = await import('./pages/Settings')
-          return { Component: m.default, loader: settingsUpdateLoader }
+          return { Component: m.default }
         },
       },
     ],
@@ -82,7 +83,9 @@ export default function App() {
   return (
     <ToastProvider>
       <StateProvider>
-        <RouterProvider router={router} />
+        <UpdateProvider>
+          <RouterProvider router={router} />
+        </UpdateProvider>
       </StateProvider>
     </ToastProvider>
   )
