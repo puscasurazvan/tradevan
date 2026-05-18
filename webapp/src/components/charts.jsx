@@ -1,5 +1,10 @@
-// Hand-built SVG charts — no chart library, full design control.
-import { useState } from 'react'
+// Charts: the equity curve uses TradingView Lightweight Charts (a real
+// financial-charting engine); Donut + ScenarioBar stay hand-built SVG.
+import { useEffect, useRef, useState } from 'react'
+import {
+  createChart, BaselineSeries, ColorType, CrosshairMode,
+  LineStyle, createSeriesMarkers,
+} from 'lightweight-charts'
 
 /** Donut / ring chart. segments: [{ label, value, color }]. */
 export function Donut({ segments, size = 156, thickness = 18, children }) {
@@ -42,13 +47,116 @@ export function Donut({ segments, size = 156, thickness = 18, children }) {
 const fmtUsd = (n) =>
   '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 })
 
+const CHART = {
+  up: '#35d39a', down: '#f4634e',
+  grid: '#1f2a42', text: '#5d6884', surface: '#131c31',
+}
+
 /**
- * Equity curve — area + line with gridlines, baseline reference,
- * min/max markers and a hover tooltip.
- * points: [{ ts, value }].
+ * Equity curve — TradingView Lightweight Charts baseline series: green
+ * above the starting balance, red below it, with auto-scaling price and
+ * time axes, a crosshair and min/max markers. points: [{ ts, value }].
  */
-export function EquityChart({ points, height = 96, baseline }) {
-  const [hover, setHover] = useState(null)
+export function EquityChart({ points, height = 200, baseline }) {
+  const box = useRef(null)
+  const [tip, setTip] = useState(null)
+
+  useEffect(() => {
+    const el = box.current
+    if (!el || !points || points.length < 2) return
+
+    // lightweight-charts needs ascending, unique integer-second timestamps
+    const seen = new Set()
+    const data = points
+      .map((p) => ({
+        time: Math.floor(p.ts > 1e12 ? p.ts / 1000 : p.ts),
+        value: Number(p.value),
+      }))
+      .filter((d) => Number.isFinite(d.time) && Number.isFinite(d.value))
+      .sort((a, b) => a.time - b.time)
+      .filter((d) => !seen.has(d.time) && seen.add(d.time))
+    if (data.length < 2) return
+
+    const base = baseline ?? data[0].value
+
+    const chart = createChart(el, {
+      width: el.clientWidth,
+      height,
+      layout: {
+        background: { type: ColorType.Solid, color: 'transparent' },
+        textColor: CHART.text,
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        attributionLogo: false,
+      },
+      grid: {
+        vertLines: { visible: false },
+        horzLines: { color: CHART.grid },
+      },
+      rightPriceScale: { borderVisible: false },
+      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
+      crosshair: {
+        mode: CrosshairMode.Magnet,
+        vertLine: { color: CHART.text, width: 1, style: LineStyle.Dashed,
+          labelBackgroundColor: CHART.surface },
+        horzLine: { color: CHART.text, width: 1, style: LineStyle.Dashed,
+          labelBackgroundColor: CHART.surface },
+      },
+      handleScroll: false,
+      handleScale: false,
+    })
+
+    const series = chart.addSeries(BaselineSeries, {
+      baseValue: { type: 'price', price: base },
+      topLineColor: CHART.up,
+      topFillColor1: 'rgba(53,211,154,0.28)',
+      topFillColor2: 'rgba(53,211,154,0.02)',
+      bottomLineColor: CHART.down,
+      bottomFillColor1: 'rgba(244,99,78,0.02)',
+      bottomFillColor2: 'rgba(244,99,78,0.28)',
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    })
+    series.setData(data)
+    series.createPriceLine({
+      price: base, color: CHART.text, lineWidth: 1, lineStyle: LineStyle.Dashed,
+      axisLabelVisible: true, title: 'start',
+    })
+
+    // min / max markers
+    let lo = data[0]
+    let hi = data[0]
+    for (const d of data) {
+      if (d.value < lo.value) lo = d
+      if (d.value > hi.value) hi = d
+    }
+    createSeriesMarkers(series, [
+      { time: hi.time, position: 'aboveBar', shape: 'circle', color: CHART.up },
+      { time: lo.time, position: 'belowBar', shape: 'circle', color: CHART.down },
+    ])
+
+    chart.timeScale().fitContent()
+
+    chart.subscribeCrosshairMove((param) => {
+      const pt = param.seriesData?.get(series)
+      if (!param.point || param.time == null || pt == null) {
+        setTip(null)
+      } else {
+        setTip({ x: param.point.x, value: pt.value })
+      }
+    })
+
+    const ro = new ResizeObserver(() => {
+      chart.applyOptions({ width: el.clientWidth })
+      chart.timeScale().fitContent()
+    })
+    ro.observe(el)
+
+    return () => {
+      ro.disconnect()
+      chart.remove()
+    }
+  }, [points, height, baseline])
 
   if (!points || points.length < 2) {
     return (
@@ -62,159 +170,17 @@ export function EquityChart({ points, height = 96, baseline }) {
     )
   }
 
-  const vals = points.map((p) => p.value)
-  const rawMin = Math.min(...vals, baseline ?? Infinity)
-  const rawMax = Math.max(...vals, baseline ?? -Infinity)
-  // pad the range a touch so the line never hugs the edges
-  const pad = (rawMax - rawMin || 1) * 0.12
-  const min = rawMin - pad
-  const max = rawMax + pad
-  const span = max - min || 1
-
-  const W = 100
-  const H = 100
-  const xAt = (i) => (i / (points.length - 1)) * W
-  const yAt = (v) => H - ((v - min) / span) * H
-
-  const coords = points.map((p, i) => [xAt(i), yAt(p.value)])
-  const line = coords
-    .map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`)
-    .join(' ')
-  const area = `${line} L${W} ${H} L0 ${H} Z`
-
-  const last = vals[vals.length - 1]
-  const up = baseline == null || last >= baseline
-  const color = up ? 'var(--color-up)' : 'var(--color-down)'
-
-  const baseY = baseline != null ? yAt(baseline) : null
-  const maxI = vals.indexOf(Math.max(...vals))
-  const minI = vals.indexOf(Math.min(...vals))
-
-  // three horizontal gridlines at quartiles
-  const grid = [0.25, 0.5, 0.75].map((f) => f * H)
-
-  function onMove(e) {
-    const rect = e.currentTarget.getBoundingClientRect()
-    const rx = (e.clientX - rect.left) / rect.width
-    const i = Math.round(Math.max(0, Math.min(1, rx)) * (points.length - 1))
-    setHover(i)
-  }
-
-  const uid = 'eq'
   return (
-    <div className="relative select-none" style={{ height }}>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
-        width="100%"
-        height={height}
-        style={{ display: 'block', overflow: 'visible' }}
-        onMouseMove={onMove}
-        onMouseLeave={() => setHover(null)}
-      >
-        <defs>
-          <linearGradient id={`${uid}-grad`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.32" />
-            <stop offset="100%" stopColor={color} stopOpacity="0" />
-          </linearGradient>
-        </defs>
-
-        {/* gridlines */}
-        {grid.map((y) => (
-          <line
-            key={y} x1="0" y1={y} x2={W} y2={y}
-            stroke="var(--color-border-soft)" strokeWidth="1"
-            vectorEffect="non-scaling-stroke"
-          />
-        ))}
-
-        {/* baseline reference (starting balance) */}
-        {baseY != null && (
-          <line
-            x1="0" y1={baseY} x2={W} y2={baseY}
-            stroke="var(--color-ink-faint)" strokeWidth="1"
-            strokeDasharray="3 3" vectorEffect="non-scaling-stroke"
-          />
-        )}
-
-        <path d={area} fill={`url(#${uid}-grad)`} />
-        <path
-          d={line} fill="none" stroke={color} strokeWidth="2"
-          vectorEffect="non-scaling-stroke"
-          strokeLinejoin="round" strokeLinecap="round"
-        />
-
-        {/* hover crosshair (the dot is an HTML element — see below) */}
-        {hover != null && (
-          <line
-            x1={xAt(hover)} y1="0" x2={xAt(hover)} y2={H}
-            stroke="var(--color-ink-faint)" strokeWidth="1"
-            vectorEffect="non-scaling-stroke"
-          />
-        )}
-      </svg>
-
-      {/* dots are HTML, not SVG — the SVG's non-uniform scaling would
-          squash any in-chart <circle> into an ellipse */}
-      {[
-        { i: maxI, c: 'var(--color-up)' },
-        { i: minI, c: 'var(--color-down)' },
-      ].map(({ i, c }, k) => (
-        <span
-          key={k}
-          className="pointer-events-none absolute h-2 w-2 -translate-x-1/2
-            -translate-y-1/2 rounded-full"
-          style={{
-            left: `${(xAt(i) / W) * 100}%`,
-            top: `${(yAt(vals[i]) / H) * 100}%`,
-            background: 'var(--color-surface)',
-            border: `1.6px solid ${c}`,
-          }}
-        />
-      ))}
-      {hover != null && (
-        <span
-          className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2
-            -translate-y-1/2 rounded-full"
-          style={{
-            left: `${(xAt(hover) / W) * 100}%`,
-            top: `${(yAt(vals[hover]) / H) * 100}%`,
-            background: color,
-            border: '1.6px solid var(--color-surface)',
-          }}
-        />
-      )}
-
-      {/* baseline label */}
-      {baseY != null && (
-        <span
-          className="tnum pointer-events-none absolute left-0 -translate-y-1/2
-            rounded bg-surface/80 px-1 text-[9px] text-ink-faint"
-          style={{ top: `${(baseY / H) * 100}%` }}
-        >
-          start {fmtUsd(baseline)}
-        </span>
-      )}
-
-      {/* max value label */}
-      <span
-        className="tnum pointer-events-none absolute right-0 top-0 text-[9px] text-up"
-      >
-        {fmtUsd(rawMax)}
-      </span>
-
-      {/* hover tooltip */}
-      {hover != null && (
+    <div className="relative" style={{ height }}>
+      <div ref={box} style={{ height }} />
+      {tip && (
         <div
-          className="tnum pointer-events-none absolute -translate-x-1/2 -translate-y-full
-            rounded-md border border-border bg-surface-2 px-2 py-1 text-[10px]
-            text-ink shadow-lg"
-          style={{
-            left: `${Math.min(88, Math.max(12, (xAt(hover) / W) * 100))}%`,
-            top: `${(yAt(vals[hover]) / H) * 100}%`,
-          }}
+          className="tnum pointer-events-none absolute top-1 z-10 -translate-x-1/2
+            rounded-md border border-border bg-surface-2 px-2 py-1 text-[11px]
+            font-medium text-ink shadow-lg"
+          style={{ left: tip.x }}
         >
-          {fmtUsd(vals[hover])}
+          {fmtUsd(tip.value)}
         </div>
       )}
     </div>

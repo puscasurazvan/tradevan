@@ -60,10 +60,8 @@ jobs:
         run: pyinstaller desktop.spec
 
       - name: Build the installer
-        shell: bash
-        run: |
-          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" \
-            "/DAppVersion=${{ github.run_number }}" installer.iss
+        shell: cmd
+        run: '"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=${{ github.run_number }} installer.iss'
 
       - name: Upload installer (artifact)
         uses: actions/upload-artifact@v4

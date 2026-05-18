@@ -81,7 +81,7 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="mt-5">
-            <EquityChart points={p.equity_history} baseline={p.starting_balance} height={96} />
+            <EquityChart points={p.equity_history} baseline={p.starting_balance} height={210} />
           </div>
           <div className="mt-3 flex gap-5 text-xs text-ink-faint">
             <span>Cash <span className="tnum text-ink-dim">{usd(p.cash)}</span></span>
