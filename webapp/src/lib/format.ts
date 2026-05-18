@@ -34,7 +34,12 @@ export interface Payoff {
 export function payoff(stake: unknown, price: unknown): Payoff {
   const s = n(stake)
   const p = n(price)
-  const shares = p > 0 ? s / p : 0
+  // an invalid price or stake means no trade can be made — a clean zero,
+  // not a misleading "−100% ROI"
+  if (p <= 0 || s <= 0) {
+    return { shares: 0, ifWin: 0, profitIfWin: 0, lossIfLose: 0, roiIfWin: 0 }
+  }
+  const shares = s / p
   const ifWin = shares * 1 // total cash returned if the outcome happens
   const profitIfWin = ifWin - s
   return {
@@ -42,7 +47,7 @@ export function payoff(stake: unknown, price: unknown): Payoff {
     ifWin,
     profitIfWin,
     lossIfLose: s, // you lose the whole stake
-    roiIfWin: s > 0 ? (profitIfWin / s) * 100 : 0,
+    roiIfWin: (profitIfWin / s) * 100,
   }
 }
 
