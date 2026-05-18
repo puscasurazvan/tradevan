@@ -27,6 +27,9 @@ export const api = {
   opportunities: (force) => req(`/api/opportunities${force ? '?refresh=1' : ''}`),
   autopilot: () => req('/api/autopilot'),
   toggleAutopilot: (enabled) => req('/api/autopilot/toggle', post({ enabled })),
+  updateCheck: () => req('/api/update/check'),
+  setUpdateToken: (token) => req('/api/update/token', post({ token })),
+  runUpdate: () => req('/api/update/run', post()),
 }
 
 /**

@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { NavLink, Link } from 'react-router-dom'
+import { api } from '../api.js'
 import { Icon } from './icons.jsx'
+import UpdateModal from './UpdateModal.jsx'
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
@@ -32,10 +34,18 @@ function Logo() {
 
 export default function Layout({ children }) {
   const [version, setVersion] = useState('')
+  const [updateOpen, setUpdateOpen] = useState(false)
+
   useEffect(() => {
     fetch('/api/state')
       .then((r) => r.json())
       .then((d) => setVersion(d.version || ''))
+      .catch(() => {})
+    // automatically pop the dialog when a newer build is available
+    api.updateCheck()
+      .then((i) => {
+        if (i.update_available) setUpdateOpen(true)
+      })
       .catch(() => {})
   }, [])
 
@@ -85,6 +95,15 @@ export default function Layout({ children }) {
             />
             PAPER MODE
           </span>
+
+          <button
+            onClick={() => setUpdateOpen(true)}
+            title="Software updates"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border
+              border-border text-ink-dim transition hover:text-ink hover:border-ink-faint"
+          >
+            <Icon name="download" size={16} />
+          </button>
         </div>
       </header>
 
@@ -95,6 +114,8 @@ export default function Layout({ children }) {
         Real-money trading stays on the command-line tools.
         {version && <span className="ml-1 opacity-70">· {version}</span>}
       </footer>
+
+      <UpdateModal open={updateOpen} onClose={() => setUpdateOpen(false)} />
     </div>
   )
 }

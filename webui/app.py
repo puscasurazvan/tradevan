@@ -17,6 +17,7 @@ from flask import Flask, jsonify, request, send_from_directory
 
 from polytrader import (
     autopilot, config, copytrade, dealscore, opportunities, orders, paper,
+    updater,
 )
 from polytrader.client import public_client
 from polytrader.format import best_bid_ask
@@ -207,6 +208,27 @@ def api_autopilot_toggle():
         threading.Thread(target=lambda: autopilot.tick(public_client()),
                           daemon=True).start()
     return jsonify({"ok": True, "enabled": state["enabled"]})
+
+
+@app.get("/api/update/check")
+def api_update_check():
+    return jsonify(updater.check())
+
+
+@app.post("/api/update/token")
+def api_update_token():
+    d = request.get_json(silent=True) or {}
+    updater.set_token(d.get("token", ""))
+    return jsonify({"ok": True, **updater.check()})
+
+
+@app.post("/api/update/run")
+def api_update_run():
+    try:
+        updater.install()
+        return jsonify({"ok": True, "message": "Updating — TradeVan will restart."})
+    except Exception as e:
+        return _err(str(e), 400)
 
 
 @app.get("/api/markets")
