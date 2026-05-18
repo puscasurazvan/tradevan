@@ -57,17 +57,22 @@ Python changes.
   `/DAppVersion=…` argument into a path, so ISCC fails with "You may not
   specify more than one script filename."
 - The updater self-installs by downloading `TradeVan-Setup.exe` and running
-  it silently (`/SILENT /CLOSEAPPLICATIONS`); Inno closes the app, swaps the
-  files, and relaunches via its `[Run]` section. No batch-file file-swap.
+  it with `/VERYSILENT` — no installer UI at all, so an update just looks
+  like the app restarting. Inno closes the app, swaps the files, and
+  relaunches via its `[Run]` postinstall entry. No batch-file file-swap.
 - Install is **per-user** (`%LOCALAPPDATA%\Programs\TradeVan`,
   `PrivilegesRequired=lowest`) — no admin/UAC prompt on install or update.
 
 ## Conventions
 
-- App version: bump the repo-root `VERSION` file (`v1`, `v2`…) for a
-  human release number. CI stamps `polytrader/VERSION` as
-  `<vN> · build #<run_number>` — the `build #N` is the monotonic number
-  the updater compares; `polytrader/VERSION` itself is git-ignored.
+- **Versioning is `MAJOR.MINOR`.** Treat every push to `main` as a MINOR
+  update (0.4 → 0.5) — CI bumps it automatically and commits `VERSION`
+  back with `[skip ci]`. A MAJOR release (1.0, 2.0) is the only manual
+  step: edit the repo-root `VERSION` file in your own commit and CI ships
+  it as-is, no auto-bump. The updater compares `MAJOR.MINOR` tuples;
+  `polytrader/VERSION` (the stamped `vX.Y`) is git-ignored.
+- Software updates live on the `/settings` page; a slim `UpdateBanner`
+  (never a modal) announces a new version under the header.
 - Frontend: plain JSX (no TypeScript), Tailwind v4 tokens (`bg-bg`,
   `text-ink`, `text-gold`…); components in `src/components`, pages in `src/pages`.
 - Python: stdlib + `requirements.txt` deps; module-level docstrings.

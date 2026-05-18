@@ -63,10 +63,19 @@ def set_token(token: str) -> None:
 
 # --- helpers ---------------------------------------------------------------
 
-def _build_number(text) -> int | None:
-    """Extract the integer build number from a label like 'build #123'."""
-    m = re.search(r"#(\d+)", str(text or ""))
-    return int(m.group(1)) if m else None
+def _version_tuple(text) -> tuple[int, int] | None:
+    """(major, minor) from a label like 'v0.8' or '0.8'; None if unparseable.
+
+    Comparing these tuples is the whole update test: 1.0 > 0.99, 0.10 > 0.9.
+    """
+    m = re.search(r"(\d+)\.(\d+)", str(text or ""))
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _version_label(text) -> str | None:
+    """The bare version label, e.g. 'v0.8', pulled out of a release title."""
+    m = re.search(r"v?\d+\.\d+", str(text or ""))
+    return m.group(0) if m else None
 
 
 def _client(token: str) -> httpx.Client:
@@ -86,12 +95,11 @@ def _client(token: str) -> httpx.Client:
 # --- public API ------------------------------------------------------------
 
 def check() -> dict:
-    """Compare the running build to the latest release."""
-    current = _build_number(config.VERSION)
+    """Compare the running version to the latest release."""
+    current = _version_tuple(config.VERSION)
     info = {
-        "current_build": current,
         "current_label": config.VERSION,
-        "latest_build": None,
+        "latest_label": None,
         "update_available": False,
         "has_token": bool(get_token()),
         "frozen": bool(getattr(sys, "frozen", False)),
@@ -104,8 +112,9 @@ def check() -> dict:
         with _client(token) as client:
             resp = client.get(_LATEST)
             resp.raise_for_status()
-            latest = _build_number(resp.json().get("name"))
-        info["latest_build"] = latest
+            name = resp.json().get("name")
+        info["latest_label"] = _version_label(name)
+        latest = _version_tuple(name)
         info["update_available"] = bool(current and latest and latest > current)
     except Exception as e:
         info["error"] = str(e)

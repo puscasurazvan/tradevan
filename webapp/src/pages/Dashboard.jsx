@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, usePoll } from '../api.js'
 import { usd, signedUsd, pct, prob, timeAgo } from '../lib/format.js'
@@ -7,14 +6,9 @@ import {
 } from '../components/ui.jsx'
 import { Icon } from '../components/icons.jsx'
 import { Donut, EquityChart, ScenarioBar } from '../components/charts.jsx'
-import { useToast } from '../components/Toast.jsx'
-import ConfirmDialog from '../components/ConfirmDialog.jsx'
 
 export default function Dashboard() {
   const { data, loading, refresh } = usePoll(api.state, 8000)
-  const toast = useToast()
-  const [busy, setBusy] = useState('')
-  const [confirmReset, setConfirmReset] = useState(false)
 
   if (loading && !data) return <Loading label="Loading your portfolio…" />
   if (!data) {
@@ -32,19 +26,6 @@ export default function Dashboard() {
   // warn before the user runs dry — they can't open new bets without cash
   const outOfCash = p.cash < 1
   const lowCash = !outOfCash && p.cash < p.starting_balance * 0.05
-
-  async function act(name, fn, okMsg) {
-    setBusy(name)
-    try {
-      const r = await fn()
-      toast(r?.message || okMsg, 'success')
-      refresh()
-    } catch (e) {
-      toast(e.message, 'error')
-    } finally {
-      setBusy('')
-    }
-  }
 
   const scenarios = [
     { label: 'If every bet wins', value: proj.best, color: 'var(--color-up)', tone: 'text-up' },
@@ -216,9 +197,9 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      {/* ── activity + watchlist ─────────────────────────────────── */}
+      {/* ── recent activity ──────────────────────────────────────── */}
       <div className="grid gap-5 lg:grid-cols-3">
-        <Card className="p-5 lg:col-span-2">
+        <Card className="p-5 lg:col-span-3">
           <SectionHead title="Recent Activity" />
           {p.trades.length ? (
             <ul className="divide-y divide-border/70">
@@ -250,42 +231,6 @@ export default function Dashboard() {
             <p className="py-8 text-center text-sm text-ink-dim">No trades yet.</p>
           )}
         </Card>
-
-        <Card className="p-5">
-          <SectionHead title="Copied Traders" hint={`${data.watchlist.length} wallets`} />
-          <ul className="mb-4 space-y-1.5">
-            {data.watchlist.slice(0, 6).map((w) => (
-              <li key={w.address} className="flex items-center justify-between text-sm">
-                <span className="truncate text-ink">{w.name}</span>
-                <span className="tnum text-[10px] text-ink-faint">
-                  {w.address.slice(0, 6)}…{w.address.slice(-4)}
-                </span>
-              </li>
-            ))}
-            {!data.watchlist.length && (
-              <li className="text-sm text-ink-dim">No traders followed yet.</li>
-            )}
-          </ul>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon="refresh"
-            className="w-full"
-            disabled={busy === 'wl'}
-            onClick={() => act('wl', () => api.refreshWatchlist({}), 'Watchlist refreshed.')}
-          >
-            {busy === 'wl' ? 'Loading leaderboard…' : 'Refresh from leaderboard'}
-          </Button>
-          <Button
-            variant="danger"
-            size="sm"
-            className="mt-2 w-full"
-            disabled={busy === 'reset'}
-            onClick={() => setConfirmReset(true)}
-          >
-            Reset paper money
-          </Button>
-        </Card>
       </div>
 
       {!hasPos && (
@@ -296,16 +241,6 @@ export default function Dashboard() {
           <Link className="font-semibold text-violet" to="/learn">explainer</Link>.
         </InfoNote>
       )}
-
-      <ConfirmDialog
-        open={confirmReset}
-        title="Reset paper portfolio?"
-        message="This clears every open position and trade, and restores your starting virtual balance. It can't be undone."
-        confirmLabel="Reset"
-        icon="refresh"
-        onClose={() => setConfirmReset(false)}
-        onConfirm={() => act('reset', api.resetPaper, 'Reset.')}
-      />
     </div>
   )
 }

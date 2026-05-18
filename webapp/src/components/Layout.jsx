@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { NavLink, Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { Icon } from './icons.jsx'
-import UpdateModal from './UpdateModal.jsx'
+import UpdateBanner from './UpdateBanner.jsx'
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
@@ -34,10 +34,10 @@ function Logo() {
 
 export default function Layout({ children }) {
   const [version, setVersion] = useState('')
-  const [updateOpen, setUpdateOpen] = useState(false)
-  // the build we've already popped the dialog for — so a dismissed update
-  // doesn't keep re-opening, but a newer build still does
-  const notifiedBuild = useRef(null)
+  const [updateVersion, setUpdateVersion] = useState(null)
+  // the version we've already shown the banner for — so a dismissed update
+  // doesn't keep re-appearing, but a newer version still does
+  const notified = useRef(null)
 
   useEffect(() => {
     fetch('/api/state')
@@ -50,9 +50,9 @@ export default function Layout({ children }) {
     async function checkUpdate() {
       try {
         const i = await api.updateCheck()
-        if (i.update_available && i.latest_build !== notifiedBuild.current) {
-          notifiedBuild.current = i.latest_build
-          setUpdateOpen(true)
+        if (i.update_available && i.latest_label !== notified.current) {
+          notified.current = i.latest_label
+          setUpdateVersion(i.latest_label)
         }
       } catch {
         /* offline or no token — try again next interval */
@@ -110,16 +110,28 @@ export default function Layout({ children }) {
             PAPER MODE
           </span>
 
-          <button
-            onClick={() => setUpdateOpen(true)}
-            title="Software updates"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border
-              border-border text-ink-dim transition hover:text-ink hover:border-ink-faint"
+          <NavLink
+            to="/settings"
+            title="Settings"
+            className={({ isActive }) =>
+              `flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                isActive
+                  ? 'border-ink-faint text-ink'
+                  : 'border-border text-ink-dim hover:text-ink hover:border-ink-faint'
+              }`
+            }
           >
-            <Icon name="download" size={16} />
-          </button>
+            <Icon name="settings" size={16} />
+          </NavLink>
         </div>
       </header>
+
+      {updateVersion && (
+        <UpdateBanner
+          version={updateVersion}
+          onDismiss={() => setUpdateVersion(null)}
+        />
+      )}
 
       <main className="mx-auto max-w-[1800px] px-6 py-7 lg:px-8">{children}</main>
 
@@ -128,8 +140,6 @@ export default function Layout({ children }) {
         Real-money trading stays on the command-line tools.
         {version && <span className="ml-1 opacity-70">· {version}</span>}
       </footer>
-
-      <UpdateModal open={updateOpen} onClose={() => setUpdateOpen(false)} />
     </div>
   )
 }

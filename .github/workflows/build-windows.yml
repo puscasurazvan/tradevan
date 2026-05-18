@@ -16,13 +16,35 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history — needed to diff VERSION and push the bump
 
-      - name: Stamp the build version
+      - name: Compute version
+        id: ver
         shell: bash
         run: |
-          # human version (v1, v2…) comes from the committed VERSION file;
-          # the build #N keeps a monotonic number for the updater to compare
-          echo "$(cat VERSION) · build #${{ github.run_number }}" > polytrader/VERSION
+          # Every push to main is a MINOR bump (0.4 -> 0.5). A MAJOR bump
+          # (1.0, 2.0) happens only when the pushed commit edits VERSION
+          # itself — then we ship that value as-is and skip the auto-bump.
+          BEFORE="${{ github.event.before }}"
+          CHANGED=no
+          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
+            git diff --name-only "$BEFORE" HEAD | grep -qx VERSION && CHANGED=yes
+          fi
+          if [ "$CHANGED" = yes ]; then
+            VER="$(cat VERSION)"            # manual major bump — ship as written
+            BUMPED=no
+          else
+            MAJOR="$(cut -d. -f1 VERSION)"
+            MINOR="$(cut -d. -f2 VERSION)"
+            VER="${MAJOR}.$((MINOR + 1))"
+            echo "$VER" > VERSION
+            BUMPED=yes
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "bumped=$BUMPED" >> "$GITHUB_OUTPUT"
+          echo "v$VER" > polytrader/VERSION
+          echo "Building TradeVan v$VER"
 
       - name: Bake in the update token
         shell: bash
@@ -63,7 +85,7 @@ jobs:
 
       - name: Build the installer
         shell: cmd
-        run: '"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=${{ github.run_number }} installer.iss'
+        run: '"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.ver.outputs.version }} installer.iss'
 
       - name: Upload installer (artifact)
         uses: actions/upload-artifact@v4
@@ -80,5 +102,15 @@ jobs:
           gh release delete latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
           gh release create latest installer_out/TradeVan-Setup.exe \
             --repo "$GITHUB_REPOSITORY" \
-            --title "TradeVan $(cat VERSION) — latest (build #${{ github.run_number }})" \
+            --title "TradeVan v${{ steps.ver.outputs.version }}" \
             --notes "Automatically built from the newest commit on \`main\`. Download **TradeVan-Setup.exe** below and run it — it installs TradeVan for the current user (no admin needed) and creates Start Menu and Desktop shortcuts."
+
+      - name: Commit the version bump
+        if: steps.ver.outputs.bumped == 'yes'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VERSION
+          git commit -m "Release v${{ steps.ver.outputs.version }} [skip ci]"
+          git push origin HEAD:main
