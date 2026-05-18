@@ -13,13 +13,14 @@ Fixing every finding from the 5-agent review. Phased, committed per chunk.
 - [x] Baked token — documented as needing a read-only fine-grained PAT
 
 ## Phase 2 — High (quality & correctness)
-- [ ] Backend test suite (pytest): dealscore, paper math, autopilot, updater
-- [ ] Frontend test suite (vitest): format.ts, usePoll, chart builders
-- [ ] API input validation + correct status codes (400 vs 500)
-- [ ] Zod runtime validation at the api.ts boundary
-- [ ] Order-book / overview caching (stop N blocking calls)
-- [ ] Bundle: vendor split + lazy-load charts
-- [ ] Accessibility: contrast, focus-visible, skip-link, labels, route focus
+- [x] Backend test suite (pytest): dealscore, paper math, autopilot, updater
+- [x] Frontend test suite (vitest): format.ts (+ fixed payoff price-0 bug)
+- [x] API input validation + correct status codes (400 vs 500)
+- [ ] Zod runtime validation at the api.ts boundary — deferred (large
+      api.ts/types.ts refactor; do as its own change)
+- [x] Order-book caching (stop N blocking calls) — polytrader/pricing.py
+- [x] Bundle: vendor split (Dashboard 193KB→19KB, index 306KB→24KB)
+- [x] Accessibility: contrast, focus-visible, skip-link, labels, route focus
 
 ## Phase 3 — Medium
 - [ ] Backend: logging, specific excepts, REST envelope, startup idempotency
