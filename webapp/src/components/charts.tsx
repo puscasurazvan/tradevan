@@ -1,13 +1,30 @@
 // Charts: the equity curve uses TradingView Lightweight Charts (a real
 // financial-charting engine); Donut + ScenarioBar stay hand-built SVG.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   createChart, BaselineSeries, AreaSeries, ColorType, CrosshairMode,
   LineStyle, LineType, createSeriesMarkers,
+  type UTCTimestamp, type Time, type SeriesMarker, type IChartApi,
+  type ISeriesApi, type ISeriesMarkersPluginApi, type SeriesDataItemTypeMap,
+  type MouseEventParams,
 } from 'lightweight-charts'
+import type { EquityPoint, Position } from '../types'
+
+interface DonutSegment {
+  label: string
+  value: number
+  color: string
+}
+
+interface DonutProps {
+  segments: DonutSegment[]
+  size?: number
+  thickness?: number
+  children?: ReactNode
+}
 
 /** Donut / ring chart. segments: [{ label, value, color }]. */
-export function Donut({ segments, size = 156, thickness = 18, children }) {
+export function Donut({ segments, size = 156, thickness = 18, children }: DonutProps) {
   const total = segments.reduce((s, x) => s + Math.max(0, x.value), 0) || 1
   const r = (size - thickness) / 2
   const circ = 2 * Math.PI * r
@@ -44,7 +61,7 @@ export function Donut({ segments, size = 156, thickness = 18, children }) {
   )
 }
 
-const fmtUsd = (n) =>
+const fmtUsd = (n: number): string =>
   '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 })
 
 const CHART = {
@@ -52,43 +69,87 @@ const CHART = {
   grid: '#1f2a42', text: '#5d6884', surface: '#131c31',
 }
 
+interface ChartTip {
+  x: number
+  value: number
+}
+
+// Both series types (Baseline, Area) carry a numeric `value`. This narrows
+// the crosshair's `seriesData` entry to that shape without `any`.
+type ValueSeriesData =
+  | SeriesDataItemTypeMap['Baseline']
+  | SeriesDataItemTypeMap['Area']
+
+function crosshairValue(
+  param: MouseEventParams<Time>,
+  series: ISeriesApi<'Baseline'> | ISeriesApi<'Area'>,
+): number | null {
+  const pt = param.seriesData.get(series) as ValueSeriesData | undefined
+  if (!param.point || param.time == null || pt == null || !('value' in pt)) {
+    return null
+  }
+  return typeof pt.value === 'number' ? pt.value : null
+}
+
+interface EquityChartProps {
+  points?: EquityPoint[]
+  height?: number
+  baseline?: number
+}
+
 /**
  * Equity curve — TradingView Lightweight Charts baseline series: green
  * above the starting balance, red below it, with auto-scaling price and
  * time axes, a crosshair and min/max markers. points: [{ ts, value }].
  */
-export function EquityChart({ points, height = 200, baseline }) {
-  const box = useRef(null)
-  const [tip, setTip] = useState(null)
+interface EquityDatum {
+  time: UTCTimestamp
+  value: number
+}
 
+/** y-range bounds the autoscale provider reads; kept in a ref so it stays
+ *  correct after the data refreshes without recreating the chart/series. */
+interface AutoRange {
+  lo: number
+  hi: number
+}
+
+/** Normalise raw points to ascending, unique integer-second samples. */
+function normalizeEquity(points: EquityPoint[] | undefined): EquityDatum[] {
+  if (!points) return []
+  const seen = new Set<number>()
+  return points
+    .map((p) => ({
+      time: Math.floor(p.ts > 1e12 ? p.ts / 1000 : p.ts),
+      value: Number(p.value),
+    }))
+    .filter((d) => Number.isFinite(d.time) && Number.isFinite(d.value))
+    .sort((a, b) => a.time - b.time)
+    .filter((d) => !seen.has(d.time) && seen.add(d.time))
+    .map((d) => ({ time: d.time as UTCTimestamp, value: d.value }))
+}
+
+export function EquityChart({ points, height = 200, baseline }: EquityChartProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const [tip, setTip] = useState<ChartTip | null>(null)
+
+  // memoised so the data-effect only re-runs when the samples truly change
+  const data = useMemo(() => normalizeEquity(points), [points])
+  const hasData = data.length >= 2
+
+  // refs let the data-effect reach the long-lived chart objects, and let
+  // the autoscale provider read a y-range that updates without a rebuild
+  const chartRef = useRef<IChartApi | null>(null)
+  const seriesRef = useRef<ISeriesApi<'Baseline'> | null>(null)
+  const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null)
+  const rangeRef = useRef<AutoRange>({ lo: 0, hi: 1 })
+
+  // CREATE ONCE — chart, series, markers, ResizeObserver, crosshair.
+  // Deps `[height]` only: a poll producing a new `points` array no longer
+  // tears the chart down, so crosshair/zoom state survives refreshes.
   useEffect(() => {
     const el = box.current
-    if (!el || !points || points.length < 2) return
-
-    // lightweight-charts needs ascending, unique integer-second timestamps
-    const seen = new Set()
-    const data = points
-      .map((p) => ({
-        time: Math.floor(p.ts > 1e12 ? p.ts / 1000 : p.ts),
-        value: Number(p.value),
-      }))
-      .filter((d) => Number.isFinite(d.time) && Number.isFinite(d.value))
-      .sort((a, b) => a.time - b.time)
-      .filter((d) => !seen.has(d.time) && seen.add(d.time))
-    if (data.length < 2) return
-
-    const base = baseline ?? data[0].value
-
-    // peak / trough — and a tight y-range built from them, so the curve
-    // fills the chart height instead of floating in a band of empty space
-    let lo = data[0]
-    let hi = data[0]
-    for (const d of data) {
-      if (d.value < lo.value) lo = d
-      if (d.value > hi.value) hi = d
-    }
-    const rLo = Math.min(lo.value, base)
-    const rHi = Math.max(hi.value, base)
+    if (!el || !hasData) return
 
     const chart = createChart(el, {
       width: el.clientWidth,
@@ -108,7 +169,7 @@ export function EquityChart({ points, height = 200, baseline }) {
         scaleMargins: { top: 0.16, bottom: 0.16 },
       },
       localization: {
-        priceFormatter: (p) =>
+        priceFormatter: (p: number) =>
           '$' + Number(p).toLocaleString('en-US', { maximumFractionDigits: 0 }),
       },
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
@@ -122,9 +183,10 @@ export function EquityChart({ points, height = 200, baseline }) {
       handleScroll: false,
       handleScale: false,
     })
+    chartRef.current = chart
 
     const series = chart.addSeries(BaselineSeries, {
-      baseValue: { type: 'price', price: base },
+      baseValue: { type: 'price', price: data[0].value },
       topLineColor: CHART.up,
       topFillColor1: 'rgba(53,211,154,0.28)',
       topFillColor2: 'rgba(53,211,154,0.02)',
@@ -134,32 +196,20 @@ export function EquityChart({ points, height = 200, baseline }) {
       lineWidth: 2,
       priceLineVisible: false,
       lastValueVisible: false,
+      // reads `rangeRef`, which the data-effect keeps in sync — so the
+      // tight y-fit stays correct after every refresh, no rebuild needed
       autoscaleInfoProvider: () => {
-        const pad = (rHi - rLo) * 0.2 || Math.max(1, rHi * 0.02)
-        return { priceRange: { minValue: rLo - pad, maxValue: rHi + pad } }
+        const { lo, hi } = rangeRef.current
+        const pad = (hi - lo) * 0.2 || Math.max(1, hi * 0.02)
+        return { priceRange: { minValue: lo - pad, maxValue: hi + pad } }
       },
     })
-    series.setData(data)
-    series.createPriceLine({
-      price: base, color: CHART.text, lineWidth: 1, lineStyle: LineStyle.Dashed,
-      axisLabelVisible: true, title: 'start',
-    })
-
-    // mark the peak and trough
-    createSeriesMarkers(series, [
-      { time: hi.time, position: 'aboveBar', shape: 'circle', color: CHART.up },
-      { time: lo.time, position: 'belowBar', shape: 'circle', color: CHART.down },
-    ])
-
-    chart.timeScale().fitContent()
+    seriesRef.current = series
+    markersRef.current = createSeriesMarkers(series, [])
 
     chart.subscribeCrosshairMove((param) => {
-      const pt = param.seriesData?.get(series)
-      if (!param.point || param.time == null || pt == null) {
-        setTip(null)
-      } else {
-        setTip({ x: param.point.x, value: pt.value })
-      }
+      const value = crosshairValue(param, series)
+      setTip(value == null || !param.point ? null : { x: param.point.x, value })
     })
 
     const ro = new ResizeObserver(() => {
@@ -171,8 +221,53 @@ export function EquityChart({ points, height = 200, baseline }) {
     return () => {
       ro.disconnect()
       chart.remove()
+      chartRef.current = null
+      seriesRef.current = null
+      markersRef.current = null
     }
-  }, [points, height, baseline])
+    // height drives the one-time build; data updates flow through the
+    // separate effect below. eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [height, hasData])
+
+  // UPDATE DATA — runs on every poll. Pushes new samples, refreshes the
+  // autoscale range + the start price line + peak/trough markers, refits.
+  useEffect(() => {
+    const series = seriesRef.current
+    if (!series || !hasData) return
+
+    const base = baseline ?? data[0].value
+    series.applyOptions({ baseValue: { type: 'price', price: base } })
+
+    let lo = data[0]
+    let hi = data[0]
+    for (const d of data) {
+      if (d.value < lo.value) lo = d
+      if (d.value > hi.value) hi = d
+    }
+    rangeRef.current = {
+      lo: Math.min(lo.value, base),
+      hi: Math.max(hi.value, base),
+    }
+
+    series.setData(data)
+
+    // a fresh start price line each refresh — clearing avoids stacking
+    series.priceLines().forEach((pl) => series.removePriceLine(pl))
+    series.createPriceLine({
+      price: base, color: CHART.text, lineWidth: 1, lineStyle: LineStyle.Dashed,
+      axisLabelVisible: true, title: 'start',
+    })
+
+    const markers: SeriesMarker<Time>[] = [
+      { time: hi.time, position: 'aboveBar', shape: 'circle', color: CHART.up },
+      { time: lo.time, position: 'belowBar', shape: 'circle', color: CHART.down },
+    ]
+    markersRef.current?.setMarkers(markers)
+
+    // setData re-invokes autoscaleInfoProvider (now reading the fresh
+    // rangeRef); fitContent re-fits the time axis to the new span
+    chartRef.current?.timeScale().fitContent()
+  }, [data, hasData, baseline])
 
   if (!points || points.length < 2) {
     return (
@@ -203,15 +298,20 @@ export function EquityChart({ points, height = 200, baseline }) {
   )
 }
 
+interface CashReturnPoint {
+  time: UTCTimestamp
+  value: number
+}
+
 /**
  * Cash-return projection. Builds a stepped series: spendable cash today,
  * rising each time an open bet resolves and pays out (marked to current
  * odds). Bets whose resolution date has already passed count as due now.
  */
-function buildCashReturn(positions, cash) {
+function buildCashReturn(positions: Position[] | undefined, cash: unknown): CashReturnPoint[] {
   const now = Math.floor(Date.now() / 1000)
   let dueNow = Number(cash) || 0
-  const future = new Map() // resolution-second -> payout that day
+  const future = new Map<number, number>() // resolution-second -> payout that day
   for (const p of positions || []) {
     const v = Number(p.value)
     if (!(v > 0)) continue
@@ -221,38 +321,47 @@ function buildCashReturn(positions, cash) {
     else future.set(t, (future.get(t) || 0) + v)
   }
   let running = dueNow
-  const pts = [{ time: now, value: Math.round(running * 100) / 100 }]
+  const pts: CashReturnPoint[] = [
+    { time: now as UTCTimestamp, value: Math.round(running * 100) / 100 },
+  ]
   for (const t of [...future.keys()].sort((a, b) => a - b)) {
-    running += future.get(t)
-    pts.push({ time: t, value: Math.round(running * 100) / 100 })
+    running += future.get(t) ?? 0
+    pts.push({ time: t as UTCTimestamp, value: Math.round(running * 100) / 100 })
   }
   return pts
 }
 
-const fmtDate = (sec) =>
+const fmtDate = (sec: number): string =>
   new Date(sec * 1000).toLocaleDateString('en-US', {
     month: 'short', day: 'numeric', year: 'numeric',
   })
+
+interface CashReturnChartProps {
+  positions?: Position[]
+  cash: unknown
+  height?: number
+}
 
 /**
  * Cash-return view — when your money comes back. A stepped area from
  * today's cash up to your full balance, one step per bet resolving.
  */
-export function CashReturnChart({ positions, cash, height = 200 }) {
-  const box = useRef(null)
-  const [tip, setTip] = useState(null)
+export function CashReturnChart({ positions, cash, height = 200 }: CashReturnChartProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const [tip, setTip] = useState<ChartTip | null>(null)
   const data = useMemo(() => buildCashReturn(positions, cash), [positions, cash])
+  const hasData = data.length >= 2
 
+  // long-lived chart objects + an autoscale range the data-effect refreshes
+  const chartRef = useRef<IChartApi | null>(null)
+  const seriesRef = useRef<ISeriesApi<'Area'> | null>(null)
+  const rangeRef = useRef<AutoRange>({ lo: 0, hi: 1 })
+
+  // CREATE ONCE — deps `[height]`: a poll producing a new positions/cash
+  // array no longer destroys the chart, so crosshair state is preserved.
   useEffect(() => {
     const el = box.current
-    if (!el || data.length < 2) return
-
-    let lo = data[0].value
-    let hi = data[0].value
-    for (const d of data) {
-      if (d.value < lo) lo = d.value
-      if (d.value > hi) hi = d.value
-    }
+    if (!el || !hasData) return
 
     const chart = createChart(el, {
       width: el.clientWidth,
@@ -272,7 +381,7 @@ export function CashReturnChart({ positions, cash, height = 200 }) {
         scaleMargins: { top: 0.16, bottom: 0.16 },
       },
       localization: {
-        priceFormatter: (p) =>
+        priceFormatter: (p: number) =>
           '$' + Number(p).toLocaleString('en-US', { maximumFractionDigits: 0 }),
       },
       timeScale: { borderVisible: false, timeVisible: false, secondsVisible: false },
@@ -286,6 +395,7 @@ export function CashReturnChart({ positions, cash, height = 200 }) {
       handleScroll: false,
       handleScale: false,
     })
+    chartRef.current = chart
 
     const series = chart.addSeries(AreaSeries, {
       lineColor: CHART.up,
@@ -296,20 +406,16 @@ export function CashReturnChart({ positions, cash, height = 200 }) {
       priceLineVisible: false,
       lastValueVisible: false,
       autoscaleInfoProvider: () => {
+        const { lo, hi } = rangeRef.current
         const pad = (hi - lo) * 0.2 || Math.max(1, hi * 0.02)
         return { priceRange: { minValue: lo - pad, maxValue: hi + pad } }
       },
     })
-    series.setData(data)
-    chart.timeScale().fitContent()
+    seriesRef.current = series
 
     chart.subscribeCrosshairMove((param) => {
-      const pt = param.seriesData?.get(series)
-      if (!param.point || param.time == null || pt == null) {
-        setTip(null)
-      } else {
-        setTip({ x: param.point.x, value: pt.value })
-      }
+      const value = crosshairValue(param, series)
+      setTip(value == null || !param.point ? null : { x: param.point.x, value })
     })
 
     const ro = new ResizeObserver(() => {
@@ -321,8 +427,28 @@ export function CashReturnChart({ positions, cash, height = 200 }) {
     return () => {
       ro.disconnect()
       chart.remove()
+      chartRef.current = null
+      seriesRef.current = null
     }
-  }, [data, height])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [height, hasData])
+
+  // UPDATE DATA — refresh the autoscale range, push samples, refit.
+  useEffect(() => {
+    const series = seriesRef.current
+    if (!series || !hasData) return
+
+    let lo = data[0].value
+    let hi = data[0].value
+    for (const d of data) {
+      if (d.value < lo) lo = d.value
+      if (d.value > hi) hi = d.value
+    }
+    rangeRef.current = { lo, hi }
+
+    series.setData(data)
+    chartRef.current?.timeScale().fitContent()
+  }, [data, hasData])
 
   if (data.length < 2) {
     return (
@@ -363,8 +489,15 @@ export function CashReturnChart({ positions, cash, height = 200 }) {
   )
 }
 
+interface ScenarioBarProps {
+  value: number
+  min: number
+  max: number
+  color: string
+}
+
 /** Horizontal labelled bar — used for projection scenarios. */
-export function ScenarioBar({ value, min, max, color }) {
+export function ScenarioBar({ value, min, max, color }: ScenarioBarProps) {
   const span = max - min || 1
   const pct = Math.max(2, Math.min(100, ((value - min) / span) * 100))
   return (

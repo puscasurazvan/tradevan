@@ -1,8 +1,13 @@
-import { isYes } from '../lib/format.js'
-import { Icon } from './icons.jsx'
+import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react'
+import { isYes } from '../lib/format'
+import { Icon } from './icons'
 
 // --- Card --------------------------------------------------------------
-export function Card({ className = '', children, ...rest }) {
+interface CardProps extends HTMLAttributes<HTMLDivElement> {
+  className?: string
+  children?: ReactNode
+}
+export function Card({ className = '', children, ...rest }: CardProps) {
   return (
     <div className={`panel ${className}`} {...rest}>
       {children}
@@ -11,19 +16,36 @@ export function Card({ className = '', children, ...rest }) {
 }
 
 // --- Button ------------------------------------------------------------
-const VARIANTS = {
+type ButtonVariant = 'primary' | 'success' | 'ghost' | 'danger' | 'subtle'
+type ButtonSize = 'sm' | 'md' | 'lg'
+
+const VARIANTS: Record<ButtonVariant, string> = {
   primary: 'bg-gold text-[#0b1120] font-semibold hover:brightness-110',
   success: 'bg-up text-[#06231a] font-semibold hover:brightness-110',
   ghost: 'border border-border text-ink-dim hover:text-ink hover:border-ink-faint',
   danger: 'border border-down/45 text-down hover:bg-down/10',
   subtle: 'bg-surface-2 text-ink hover:bg-[#26324f]',
 }
-const SIZES = {
+const SIZES: Record<ButtonSize, string> = {
   sm: 'px-3 py-1.5 text-xs',
   md: 'px-4 py-2.5 text-sm',
   lg: 'px-5 py-3 text-sm',
 }
-export function Button({ variant = 'primary', size = 'md', className = '', icon, children, ...props }) {
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant
+  size?: ButtonSize
+  className?: string
+  icon?: string
+  children?: ReactNode
+}
+export function Button({
+  variant = 'primary',
+  size = 'md',
+  className = '',
+  icon,
+  children,
+  ...props
+}: ButtonProps) {
   return (
     <button
       className={`inline-flex items-center justify-center gap-2 rounded-lg transition
@@ -38,7 +60,11 @@ export function Button({ variant = 'primary', size = 'md', className = '', icon,
 }
 
 // --- Outcome badge (YES / NO) -----------------------------------------
-export function OutcomeBadge({ outcome, size = 'md' }) {
+interface OutcomeBadgeProps {
+  outcome?: string
+  size?: 'sm' | 'md'
+}
+export function OutcomeBadge({ outcome, size = 'md' }: OutcomeBadgeProps) {
   const yes = isYes(outcome)
   const pad = size === 'sm' ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
   return (
@@ -53,8 +79,13 @@ export function OutcomeBadge({ outcome, size = 'md' }) {
 }
 
 // --- Tag ---------------------------------------------------------------
-export function Tag({ children, tone = 'default' }) {
-  const tones = {
+type TagTone = 'default' | 'gold' | 'violet'
+interface TagProps {
+  children?: ReactNode
+  tone?: TagTone
+}
+export function Tag({ children, tone = 'default' }: TagProps) {
+  const tones: Record<TagTone, string> = {
     default: 'bg-surface-2 text-ink-dim border-border',
     gold: 'bg-gold/10 text-gold border-gold/30',
     violet: 'bg-violet/10 text-violet border-violet/30',
@@ -68,7 +99,14 @@ export function Tag({ children, tone = 'default' }) {
 }
 
 // --- Stat cell ---------------------------------------------------------
-export function Stat({ label, value, sub, subTone = 'dim', big = false }) {
+interface StatProps {
+  label: ReactNode
+  value: ReactNode
+  sub?: ReactNode
+  subTone?: 'dim' | 'up' | 'down'
+  big?: boolean
+}
+export function Stat({ label, value, sub, subTone = 'dim', big = false }: StatProps) {
   const tone =
     subTone === 'up' ? 'text-up' : subTone === 'down' ? 'text-down' : 'text-ink-faint'
   return (
@@ -85,7 +123,12 @@ export function Stat({ label, value, sub, subTone = 'dim', big = false }) {
 }
 
 // --- Probability meter -------------------------------------------------
-export function ProbBar({ price, outcome, className = '' }) {
+interface ProbBarProps {
+  price: unknown
+  outcome?: string
+  className?: string
+}
+export function ProbBar({ price, outcome, className = '' }: ProbBarProps) {
   const pctVal = Math.max(0, Math.min(100, Math.round((Number(price) || 0) * 100)))
   const yes = isYes(outcome)
   return (
@@ -101,7 +144,11 @@ export function ProbBar({ price, outcome, className = '' }) {
 }
 
 // --- Info note (beginner explainer) -----------------------------------
-export function InfoNote({ children, className = '' }) {
+interface InfoNoteProps {
+  children?: ReactNode
+  className?: string
+}
+export function InfoNote({ children, className = '' }: InfoNoteProps) {
   return (
     <div className={`flex max-w-4xl gap-2.5 rounded-lg border border-violet/25 bg-violet/8 p-3
       text-[13px] leading-relaxed text-ink-dim ${className}`}>
@@ -112,7 +159,7 @@ export function InfoNote({ children, className = '' }) {
 }
 
 // --- Spinner -----------------------------------------------------------
-export function Spinner({ size = 18 }) {
+export function Spinner({ size = 18 }: { size?: number }) {
   return (
     <span
       className="inline-block rounded-full border-2 border-border border-t-gold"
@@ -121,7 +168,7 @@ export function Spinner({ size = 18 }) {
   )
 }
 
-export function Loading({ label = 'Loading…' }) {
+export function Loading({ label = 'Loading…' }: { label?: string }) {
   return (
     <div className="flex items-center justify-center gap-3 py-20 text-ink-dim">
       <Spinner />
@@ -131,7 +178,12 @@ export function Loading({ label = 'Loading…' }) {
 }
 
 // --- Empty state -------------------------------------------------------
-export function Empty({ icon = 'info', title, children }) {
+interface EmptyProps {
+  icon?: string
+  title: ReactNode
+  children?: ReactNode
+}
+export function Empty({ icon = 'info', title, children }: EmptyProps) {
   return (
     <div className="flex flex-col items-center gap-2 py-16 text-center">
       <div className="mb-1 flex h-12 w-12 items-center justify-center rounded-xl
@@ -145,7 +197,12 @@ export function Empty({ icon = 'info', title, children }) {
 }
 
 // --- Section heading ---------------------------------------------------
-export function SectionHead({ title, hint, action }) {
+interface SectionHeadProps {
+  title: ReactNode
+  hint?: ReactNode
+  action?: ReactNode
+}
+export function SectionHead({ title, hint, action }: SectionHeadProps) {
   return (
     <div className="mb-4 flex items-end justify-between gap-4">
       <div>

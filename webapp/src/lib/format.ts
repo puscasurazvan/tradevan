@@ -1,19 +1,28 @@
 // Number formatting + the payoff math that makes trades legible.
 
-const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
+const n = (v: unknown): number => (Number.isFinite(Number(v)) ? Number(v) : 0)
 
-export const money = (v, dp = 2) =>
+export const money = (v: unknown, dp = 2): string =>
   n(v).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })
 
-export const usd = (v, dp = 2) => '$' + money(v, dp)
+export const usd = (v: unknown, dp = 2): string => '$' + money(v, dp)
 
-export const signedUsd = (v, dp = 2) =>
+export const signedUsd = (v: unknown, dp = 2): string =>
   (n(v) >= 0 ? '+$' : '−$') + money(Math.abs(n(v)), dp)
 
-export const pct = (v, dp = 1) => `${n(v) >= 0 ? '+' : ''}${n(v).toFixed(dp)}%`
+export const pct = (v: unknown, dp = 1): string =>
+  `${n(v) >= 0 ? '+' : ''}${n(v).toFixed(dp)}%`
 
 // A price of 0.42 IS a 42% implied probability.
-export const prob = (v) => `${Math.round(n(v) * 100)}%`
+export const prob = (v: unknown): string => `${Math.round(n(v) * 100)}%`
+
+export interface Payoff {
+  shares: number
+  ifWin: number
+  profitIfWin: number
+  lossIfLose: number
+  roiIfWin: number
+}
 
 /**
  * The core "what are the stakes" calculation.
@@ -22,7 +31,7 @@ export const prob = (v) => `${Math.round(n(v) * 100)}%`
  *  - each winning share settles at exactly $1.00
  *  - a losing share settles at $0.00
  */
-export function payoff(stake, price) {
+export function payoff(stake: unknown, price: unknown): Payoff {
   const s = n(stake)
   const p = n(price)
   const shares = p > 0 ? s / p : 0
@@ -37,7 +46,7 @@ export function payoff(stake, price) {
   }
 }
 
-export function timeAgo(ts) {
+export function timeAgo(ts: unknown): string {
   if (!ts) return ''
   const s = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts))
   if (s < 60) return `${s}s ago`
@@ -47,4 +56,5 @@ export function timeAgo(ts) {
 }
 
 // "Yes" / "No" outcome -> a consistent up/down colour treatment.
-export const isYes = (outcome) => String(outcome || '').toLowerCase().startsWith('y')
+export const isYes = (outcome: unknown): boolean =>
+  String(outcome || '').toLowerCase().startsWith('y')

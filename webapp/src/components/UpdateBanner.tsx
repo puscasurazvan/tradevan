@@ -1,13 +1,18 @@
 import { useState } from 'react'
-import { api } from '../api.js'
-import { Button } from './ui.jsx'
-import { Icon } from './icons.jsx'
-import { useToast } from './Toast.jsx'
+import { api } from '../api'
+import { Button } from './ui'
+import { Icon } from './icons'
+import { useToast } from './Toast'
+
+interface UpdateBannerProps {
+  version: string
+  onDismiss: () => void
+}
 
 // Slim, non-blocking "an update is available" bar — sits under the header
 // instead of a modal that interrupts. "Update now" self-installs (the app
 // just restarts); "Later" dismisses it until the next, newer build.
-export default function UpdateBanner({ version, onDismiss }) {
+export default function UpdateBanner({ version, onDismiss }: UpdateBannerProps) {
   const [busy, setBusy] = useState(false)
   const toast = useToast()
 
@@ -17,7 +22,7 @@ export default function UpdateBanner({ version, onDismiss }) {
       const r = await api.runUpdate()
       toast(r.message, 'success') // the app restarts itself from here
     } catch (e) {
-      toast(e.message, 'error')
+      toast(e instanceof Error ? e.message : String(e), 'error')
       setBusy(false)
     }
   }

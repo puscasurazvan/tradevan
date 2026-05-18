@@ -1,6 +1,7 @@
 // Minimal stroke icon set (Lucide-style). One <Icon name="..." /> component.
+import type { ReactNode } from 'react'
 
-const PATHS = {
+const PATHS: Record<string, ReactNode> = {
   dashboard: (
     <>
       <rect x="3" y="3" width="7" height="9" rx="1.5" />
@@ -122,7 +123,14 @@ const PATHS = {
   ),
 }
 
-export function Icon({ name, size = 18, className = '', strokeWidth = 1.8 }) {
+interface IconProps {
+  name: string
+  size?: number
+  className?: string
+  strokeWidth?: number
+}
+
+export function Icon({ name, size = 18, className = '', strokeWidth = 1.8 }: IconProps) {
   return (
     <svg
       width={size}

@@ -1,35 +1,24 @@
-import { useState, useEffect, useCallback } from 'react'
-import { api } from '../api.js'
-import { Card, Button, SectionHead } from './ui.jsx'
-import { useToast } from './Toast.jsx'
+import { useState } from 'react'
+import { api } from '../api'
+import { useAppState } from '../state'
+import { Card, Button, SectionHead } from './ui'
+import { useToast } from './Toast'
 
 // The wallets you mirror — list + a refresh-from-leaderboard action.
 export default function CopiedTraders() {
-  const [watchlist, setWatchlist] = useState(null)
+  const { data, refresh } = useAppState()
   const [busy, setBusy] = useState(false)
   const toast = useToast()
-
-  const load = useCallback(async () => {
-    try {
-      const d = await api.state()
-      setWatchlist(d.watchlist || [])
-    } catch (e) {
-      toast(e.message, 'error')
-    }
-  }, [toast])
-
-  useEffect(() => {
-    load()
-  }, [load])
+  const watchlist = data?.watchlist ?? null
 
   async function refreshWatchlist() {
     setBusy(true)
     try {
       const r = await api.refreshWatchlist({})
       toast(r?.message || 'Watchlist refreshed.', 'success')
-      load()
+      await refresh()
     } catch (e) {
-      toast(e.message, 'error')
+      toast(e instanceof Error ? e.message : String(e), 'error')
     } finally {
       setBusy(false)
     }

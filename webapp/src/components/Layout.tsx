@@ -1,10 +1,19 @@
 import { useState, useEffect, useRef } from 'react'
-import { NavLink, Link } from 'react-router-dom'
-import { api } from '../api.js'
-import { Icon } from './icons.jsx'
-import UpdateBanner from './UpdateBanner.jsx'
+import { NavLink, Link, Outlet } from 'react-router-dom'
+import { api } from '../api'
+import { useAppState } from '../state'
+import { Icon } from './icons'
+import UpdateBanner from './UpdateBanner'
+import ErrorBoundary from './ErrorBoundary'
 
-const NAV = [
+interface NavItem {
+  to: string
+  label: string
+  icon: string
+  end?: boolean
+}
+
+const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
   { to: '/best', label: 'Best Trades', icon: 'target' },
   { to: '/copy', label: 'Copy Trades', icon: 'copy' },
@@ -32,27 +41,23 @@ function Logo() {
   )
 }
 
-export default function Layout({ children }) {
-  const [version, setVersion] = useState('')
-  const [updateVersion, setUpdateVersion] = useState(null)
+export default function Layout() {
+  const { data } = useAppState()
+  const version = data?.version ?? ''
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null)
   // the version we've already shown the banner for — so a dismissed update
   // doesn't keep re-appearing, but a newer version still does
-  const notified = useRef(null)
+  const notified = useRef<string | null>(null)
 
   useEffect(() => {
-    fetch('/api/state')
-      .then((r) => r.json())
-      .then((d) => setVersion(d.version || ''))
-      .catch(() => {})
-
     // check for updates at launch, then every 15 min — so a build that
     // ships while the app is open still pops the dialog, no restart needed
     async function checkUpdate() {
       try {
         const i = await api.updateCheck()
         if (i.update_available && i.latest_label !== notified.current) {
-          notified.current = i.latest_label
-          setUpdateVersion(i.latest_label)
+          notified.current = i.latest_label ?? null
+          setUpdateVersion(i.latest_label ?? null)
         }
       } catch {
         /* offline or no token — try again next interval */
@@ -133,7 +138,11 @@ export default function Layout({ children }) {
         />
       )}
 
-      <main className="mx-auto max-w-[1800px] px-6 py-7 lg:px-8">{children}</main>
+      <main className="mx-auto max-w-[1800px] px-6 py-7 lg:px-8">
+        <ErrorBoundary>
+          <Outlet />
+        </ErrorBoundary>
+      </main>
 
       <footer className="mx-auto max-w-[1800px] px-6 pb-10 pt-2 text-center text-xs text-ink-faint lg:px-8">
         Virtual money · live Polymarket prices · no wallet, no risk.

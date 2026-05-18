@@ -1,11 +1,18 @@
-import { payoff, usd, signedUsd, prob } from '../lib/format.js'
-import { Icon } from './icons.jsx'
+import { payoff, usd, signedUsd, prob } from '../lib/format'
+import { Icon } from './icons'
+
+interface PayoffProps {
+  stake: number
+  price: unknown
+  outcome?: string
+  title?: string
+}
 
 /**
  * The component that makes a trade legible: given a stake and a price,
  * it spells out exactly what you win and what you lose.
  */
-export function Payoff({ stake, price, outcome, title }) {
+export function Payoff({ stake, price, outcome, title }: PayoffProps) {
   const { shares, ifWin, profitIfWin, lossIfLose, roiIfWin } = payoff(stake, price)
   const winPct = Math.max(6, Math.min(94, (Number(price) || 0) * 100))
   const name = outcome || 'this outcome'
@@ -50,7 +57,14 @@ export function Payoff({ stake, price, outcome, title }) {
   )
 }
 
-function Row({ good, label, amount, note }) {
+interface RowProps {
+  good?: boolean
+  label: string
+  amount: number
+  note: string
+}
+
+function Row({ good, label, amount, note }: RowProps) {
   return (
     <div
       className={`flex items-center gap-3 rounded-lg border px-3 py-2.5
