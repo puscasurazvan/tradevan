@@ -75,6 +75,11 @@ def load():
     # back-fill any setting added in a newer version
     settings = dict(DEFAULTS)
     settings.update(state.get("settings") or {})
+    for k in _INT_SETTINGS:                 # heal any non-integer count
+        try:
+            settings[k] = int(round(float(settings[k])))
+        except (TypeError, ValueError):
+            settings[k] = DEFAULTS[k]
     state["settings"] = settings
     if state.get("day") != _today():            # new day → reset daily counters
         state["day"] = _today()
@@ -112,8 +117,13 @@ def get_settings():
     return load()["settings"]
 
 
+# settings that count things — must be whole numbers (5.5 trades is invalid)
+_INT_SETTINGS = {"max_trades_per_day", "cooldown_minutes", "max_open_positions"}
+
+
 def update_settings(patch):
-    """Merge a partial settings dict in, clamped to sane ranges."""
+    """Merge a partial settings dict in, clamped to sane ranges. Count-style
+    settings are rounded to whole numbers."""
     limits = {
         "max_trades_per_day": (1, 50), "cooldown_minutes": (0, 1440),
         "max_open_positions": (1, 100), "stake_pct": (0.005, 0.25),
@@ -127,7 +137,8 @@ def update_settings(patch):
         for key, (lo, hi) in limits.items():
             if key in (patch or {}):
                 try:
-                    s[key] = max(lo, min(hi, float(patch[key])))
+                    val = max(lo, min(hi, float(patch[key])))
+                    s[key] = int(round(val)) if key in _INT_SETTINGS else val
                 except (TypeError, ValueError):
                     pass
         _log(state, "info", "Autopilot settings updated.")

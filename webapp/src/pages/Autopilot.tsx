@@ -2,6 +2,7 @@ import { useActionState, useState } from 'react'
 import { api, usePoll } from '../api'
 import { Card, Button, SectionHead, Loading } from '../components/ui'
 import { Icon } from '../components/icons'
+import ConfirmDialog from '../components/ConfirmDialog'
 import { useToast } from '../components/toast-context'
 import { usd, timeAgo } from '../lib/format'
 import type { AutopilotResponse, AutopilotSettings } from '../types'
@@ -57,16 +58,29 @@ export default function Autopilot() {
   const s: AutopilotResponse = data || {}
   const on = !!s.enabled
 
-  const [, toggle, busy] = useActionState(async () => {
+  const [busy, setBusy] = useState(false)
+  const [confirmOn, setConfirmOn] = useState(false)
+
+  async function applyToggle(next: boolean) {
+    setBusy(true)
     try {
-      const r = await api.toggleAutopilot(!on)
+      const r = await api.toggleAutopilot(next)
       toast(r.enabled ? 'Autopilot is ON.' : 'Autopilot is OFF.',
             r.enabled ? 'success' : 'info')
       refresh()
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error')
+    } finally {
+      setBusy(false)
     }
-  }, undefined)
+  }
+
+  // turning OFF is immediate; turning ON is confirmed first — it's the app's
+  // most consequential action (it places trades for you)
+  function onToggleClick() {
+    if (on) void applyToggle(false)
+    else setConfirmOn(true)
+  }
 
   if (loading && !data) return <Loading label="Loading autopilot…" />
 
@@ -108,20 +122,21 @@ export default function Autopilot() {
                 </div>
               </div>
             </div>
-            <form action={toggle}>
-              <button
-                type="submit"
-                disabled={busy}
-                aria-label={on ? 'Turn autopilot off' : 'Turn autopilot on'}
-                className={`relative h-9 w-16 shrink-0 rounded-full transition cursor-pointer
-                  disabled:opacity-50 ${on ? 'bg-up' : 'bg-surface-2'}`}
-              >
-                <span
-                  className={`absolute top-1 h-7 w-7 rounded-full bg-ink transition-all
-                    ${on ? 'left-8' : 'left-1'}`}
-                />
-              </button>
-            </form>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={on}
+              disabled={busy}
+              onClick={onToggleClick}
+              aria-label={on ? 'Turn autopilot off' : 'Turn autopilot on'}
+              className={`relative h-9 w-16 shrink-0 rounded-full transition cursor-pointer
+                disabled:opacity-50 ${on ? 'bg-up' : 'bg-surface-2'}`}
+            >
+              <span
+                className={`absolute top-1 h-7 w-7 rounded-full bg-ink transition-all
+                  ${on ? 'left-8' : 'left-1'}`}
+              />
+            </button>
           </div>
 
           <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -216,6 +231,17 @@ export default function Autopilot() {
           )}
         </Card>
       </div>
+
+      <ConfirmDialog
+        open={confirmOn}
+        title="Turn on Autopilot?"
+        message="Autopilot will place paper trades for you automatically on the engine's Strong picks — sized cautiously and risk-capped. You can turn it off again any time."
+        confirmLabel="Turn on Autopilot"
+        tone="primary"
+        icon="spark"
+        onClose={() => setConfirmOn(false)}
+        onConfirm={() => void applyToggle(true)}
+      />
     </div>
   )
 }
