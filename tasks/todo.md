@@ -1,21 +1,41 @@
-# TradeVan — installer + DLL crash fix
+# Full-review remediation
 
-## Problem
-Onefile `.exe` extracts the Python runtime to `%TEMP%\_MEI…` on every launch.
-Interrupted extraction → `Failed to load Python DLL python312.dll`. Recurring.
+Fixing every finding from the 5-agent review. Phased, committed per chunk.
 
-## Plan
-- [x] desktop.spec → onedir build (COLLECT) — runtime as real files, no temp extraction
-- [x] installer.iss → Inno Setup, per-user install to %LOCALAPPDATA%\Programs\TradeVan, shortcuts
-- [x] CI workflow → build onedir, run ISCC, publish TradeVan-Setup.exe as the release
-- [x] updater.py → download + run TradeVan-Setup.exe silently (Inno swaps files & relaunches)
+## Phase 1 — Critical (safety) ✅
+- [x] Add `httpx` to requirements.txt + pin all versions
+- [x] `polytrader/state.py` — atomic writes + process-wide lock
+- [x] Refactor paper.py / autopilot.py / copytrade.py to atomic+locked state
+- [x] Autopilot tick run-lock (no concurrent ticks)
+- [x] CSRF/Origin protection on the Flask API
+- [x] Updater integrity verification (SHA-256 checksum; Ed25519 signing
+      noted as a follow-up — needs a user-provisioned keypair)
+- [x] Baked token — documented as needing a read-only fine-grained PAT
+
+## Phase 2 — High (quality & correctness)
+- [ ] Backend test suite (pytest): dealscore, paper math, autopilot, updater
+- [ ] Frontend test suite (vitest): format.ts, usePoll, chart builders
+- [ ] API input validation + correct status codes (400 vs 500)
+- [ ] Zod runtime validation at the api.ts boundary
+- [ ] Order-book / overview caching (stop N blocking calls)
+- [ ] Bundle: vendor split + lazy-load charts
+- [ ] Accessibility: contrast, focus-visible, skip-link, labels, route focus
+
+## Phase 3 — Medium
+- [ ] Backend: logging, specific excepts, REST envelope, startup idempotency
+- [ ] Frontend: extract shared components, error states, icon-name typing
+- [ ] UI: jargon tooltips, autopilot-enable confirm, toggle a11y semantics
+
+## Phase 4 — Features (learning loop)
+- [ ] Trade history & journal (archive closed positions)
+- [ ] Sell / close a position from the UI
+- [ ] Performance summary + calibration view
+- [ ] Resolution moments (notify when a bet resolves)
+- [ ] First-run onboarding
+
+## Phase 5 — Low / polish
+- [ ] Dead code (App.css, orders import), dup helpers, type hints
+- [ ] Misc polish from the reports
 
 ## Review
-- Release asset is now `TradeVan-Setup.exe` (installer), not a bare `.exe`.
-- Onedir kills the `_MEI…\python312.dll` crash: no per-launch temp extraction.
-- Per-user install (`PrivilegesRequired=lowest`) → no UAC prompt on install
-  or on silent self-update.
-- Updater dropped the `.bat` file-swap; Inno's `/SILENT /CLOSEAPPLICATIONS`
-  closes the app, upgrades in place, and `[Run]` relaunches it.
-- `sys._MEIPASS` still resolves bundled `dist/` + `polytrader/VERSION` under
-  onedir (`_internal/`), so app.py / config.py / updater paths are unchanged.
+(filled in as phases complete)
