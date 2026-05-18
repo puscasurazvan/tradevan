@@ -61,8 +61,8 @@ export default function UpdateModal({ open, info, onClose }: UpdateModalProps) {
       ref={dialogRef}
       onCancel={handleCancel}
       onClick={handleBackdropClick}
-      className="fade m-0 max-h-none max-w-none border-0 bg-transparent p-0
-        text-ink backdrop:bg-bg-2/85"
+      className="fade fixed inset-0 m-0 max-h-none max-w-none border-0 bg-transparent
+        p-0 text-ink open:flex items-center justify-center backdrop:bg-bg-2/85"
     >
       <div
         className="panel w-[calc(100vw-2.5rem)] max-w-sm p-6"
