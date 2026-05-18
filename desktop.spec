@@ -1,9 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller spec — bundles TradeVan into a single Windows .exe."""
+import os
 from PyInstaller.utils.hooks import collect_all
 
 # the built React app is bundled and served from inside the exe
 datas = [('webapp/dist', 'dist')]
+if os.path.exists('polytrader/VERSION'):          # build stamp written by CI
+    datas.append(('polytrader/VERSION', 'polytrader'))
 binaries = []
 hiddenimports = ['polytrader', 'webui', 'webui.app']
 

@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react'
 import { NavLink, Link } from 'react-router-dom'
 import { Icon } from './icons.jsx'
 
@@ -30,6 +31,14 @@ function Logo() {
 }
 
 export default function Layout({ children }) {
+  const [version, setVersion] = useState('')
+  useEffect(() => {
+    fetch('/api/state')
+      .then((r) => r.json())
+      .then((d) => setVersion(d.version || ''))
+      .catch(() => {})
+  }, [])
+
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-40 border-b border-border bg-bg/85 backdrop-blur-xl">
@@ -84,6 +93,7 @@ export default function Layout({ children }) {
       <footer className="mx-auto max-w-6xl px-5 pb-10 pt-2 text-center text-xs text-ink-faint">
         Virtual money · live Polymarket prices · no wallet, no risk.
         Real-money trading stays on the command-line tools.
+        {version && <span className="ml-1 opacity-70">· {version}</span>}
       </footer>
     </div>
   )

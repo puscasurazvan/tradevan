@@ -30,6 +30,17 @@ def _state_dir() -> Path:
 
 STATE_DIR = _state_dir()
 
+
+def _build_version() -> str:
+    """Build identifier — stamped by CI; 'dev' when run from source."""
+    try:
+        return (Path(__file__).resolve().parent / "VERSION").read_text().strip()
+    except Exception:
+        return "dev"
+
+
+VERSION = _build_version()
+
 # --- Network (fixed) ---
 HOST = "https://clob.polymarket.com"          # CLOB V2: order book + trading
 DATA_API = "https://data-api.polymarket.com"  # positions + PnL

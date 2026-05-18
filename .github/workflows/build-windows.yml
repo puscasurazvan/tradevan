@@ -5,6 +5,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# allow the workflow to publish releases
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -12,6 +16,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Stamp the build version
+        shell: bash
+        run: echo "build #${{ github.run_number }}" > polytrader/VERSION
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -38,9 +46,20 @@ jobs:
       - name: Build the Windows executable
         run: pyinstaller desktop.spec
 
-      - name: Upload TradeVan.exe
+      - name: Upload TradeVan.exe (artifact)
         uses: actions/upload-artifact@v4
         with:
           name: TradeVan-Windows
           path: dist/TradeVan.exe
           if-no-files-found: error
+
+      - name: Publish the latest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+          gh release create latest dist/TradeVan.exe \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "TradeVan — latest (build #${{ github.run_number }})" \
+            --notes "Automatically built from the newest commit on \`main\`. Download **TradeVan.exe** below — this release always holds the current version."

@@ -47,6 +47,7 @@ def api_state():
         paper.record_equity(view["total"])
         return jsonify({
             "mode": config.mode_label(),
+            "version": config.VERSION,
             "copy_size": config.COPY_TRADE_USDC,
             "start_balance": config.PAPER_START_BALANCE,
             "portfolio": view,
