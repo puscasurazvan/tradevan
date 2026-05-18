@@ -123,8 +123,11 @@ const PATHS: Record<string, ReactNode> = {
   ),
 }
 
+/** Every valid icon name — a typo'd name is now a compile error. */
+export type IconName = keyof typeof PATHS
+
 interface IconProps {
-  name: string
+  name: IconName
   size?: number
   className?: string
   strokeWidth?: number

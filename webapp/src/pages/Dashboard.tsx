@@ -108,6 +108,8 @@ export default function Dashboard() {
                 ] as const).map(([mode, label]) => (
                   <button
                     key={mode}
+                    type="button"
+                    aria-pressed={chartMode === mode}
                     onClick={() => setChartMode(mode)}
                     className={`rounded-md px-2.5 py-1 text-xs transition ${
                       chartMode === mode

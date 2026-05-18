@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react'
 import { isYes } from '../lib/format'
 import { Icon } from './icons'
+import type { IconName } from './icons'
 
 // --- Card --------------------------------------------------------------
 interface CardProps extends HTMLAttributes<HTMLDivElement> {
@@ -35,7 +36,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant
   size?: ButtonSize
   className?: string
-  icon?: string
+  icon?: IconName
   children?: ReactNode
 }
 export function Button({

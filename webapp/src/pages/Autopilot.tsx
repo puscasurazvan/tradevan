@@ -2,12 +2,13 @@ import { useActionState, useState } from 'react'
 import { api, usePoll } from '../api'
 import { Card, Button, SectionHead, Loading } from '../components/ui'
 import { Icon } from '../components/icons'
+import type { IconName } from '../components/icons'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { useToast } from '../components/toast-context'
 import { usd, timeAgo } from '../lib/format'
 import type { AutopilotResponse, AutopilotSettings } from '../types'
 
-const KIND: Record<string, { color: string; bg: string; icon: string }> = {
+const KIND: Record<string, { color: string; bg: string; icon: IconName }> = {
   trade: { color: 'text-up', bg: 'bg-up/15', icon: 'check' },
   pause: { color: 'text-gold', bg: 'bg-gold/15', icon: 'info' },
   error: { color: 'text-down', bg: 'bg-down/15', icon: 'x' },

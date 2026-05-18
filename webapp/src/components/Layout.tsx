@@ -3,13 +3,14 @@ import { NavLink, Link, Outlet, useLocation } from 'react-router-dom'
 import { useAppState } from '../state-context'
 import { useUpdateCheck } from '../update-context'
 import { Icon } from './icons'
+import type { IconName } from './icons'
 import UpdateModal from './UpdateModal'
 import ErrorBoundary from './ErrorBoundary'
 
 interface NavItem {
   to: string
   label: string
-  icon: string
+  icon: IconName
   end?: boolean
 }
 
